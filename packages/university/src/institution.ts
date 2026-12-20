@@ -44,7 +44,28 @@ export const MVP_RESEARCH_AREAS = [
   "discrete-mathematics",
   "finite-algebraic-structures",
 ] as const;
-export type ResearchArea = (typeof MVP_RESEARCH_AREAS)[number];
+/**
+ * Computer-science research areas whose results can be machine-checked today:
+ * algorithm and program correctness stated and proved in Lean 4 core, with a
+ * supporting Python check. Each key is a CSAI research group. A human adds
+ * them to the approved scope (openResearchScope); founding never does.
+ */
+export const CS_RESEARCH_AREAS = ["theory-of-computation", "programming-languages"] as const;
+
+/** Every research area the university can be scoped to, and its department. */
+export const RESEARCH_AREAS = [...MVP_RESEARCH_AREAS, ...CS_RESEARCH_AREAS] as const;
+export type ResearchArea = (typeof RESEARCH_AREAS)[number];
+
+export function isResearchArea(area: string): area is ResearchArea {
+  return (RESEARCH_AREAS as readonly string[]).includes(area);
+}
+
+/** Department (catalogue key) that researches an area. */
+export function researchAreaDepartment(area: string): string | null {
+  if ((MVP_RESEARCH_AREAS as readonly string[]).includes(area)) return "mathematics";
+  if ((CS_RESEARCH_AREAS as readonly string[]).includes(area)) return "computer-science-ai";
+  return null;
+}
 
 /** University operating state — mirrors arena ARMED/RUNNING/PAUSED/KILLED. */
 export const UNIVERSITY_STATES = ["paused", "running", "stopped"] as const;

@@ -10,6 +10,8 @@ import {
   UNIVERSITY_NAME,
   UNIVERSITY_TAGLINE,
   RETIRED_SCHOOL_KEYS,
+  isResearchArea,
+  researchAreaDepartment,
   validateCatalog,
   type AcademicRole,
   type UniversityState,
@@ -694,6 +696,78 @@ export async function openDepartment(
         targetId: dept.id,
         rationale: input.reason ?? `${dept.name} opened`,
         meta: { ...report },
+      });
+    }
+    return report;
+  });
+}
+
+export type OpenResearchScopeReport = { areasAdded: string[]; schoolGrantsAdded: string[] };
+
+/**
+ * Add research areas to the approved scope: a human decision. Each area's
+ * department must already be open. A school with no research budget yet gets
+ * a faculty grant under the university grant; like the mathematics school's,
+ * its cap is the university cap, and the university grant (charged on every
+ * spend) still bounds the total. Idempotent.
+ */
+export async function openResearchScope(
+  db: Database,
+  input: { universityId: string; areas: readonly string[]; humanActorId: string; reason?: string },
+): Promise<OpenResearchScopeReport> {
+  if (!input.areas.length) throw new UniversityError("research_scope_empty", "no areas given");
+  for (const a of input.areas) {
+    if (!isResearchArea(a)) throw new UniversityError("research_area_unknown", `unknown research area ${a}`);
+  }
+  return db.transaction(async (tx) => {
+    const [u] = await tx.select().from(universities).where(eq(universities.id, input.universityId)).for("update");
+    if (!u) throw new UniversityError("university_not_found", "university not found");
+    const report: OpenResearchScopeReport = { areasAdded: [], schoolGrantsAdded: [] };
+    const [root] = await tx
+      .select()
+      .from(researchGrants)
+      .where(and(eq(researchGrants.universityId, u.id), eq(researchGrants.scope, "university")));
+    if (!root) throw new UniversityError("grant_not_found", "university grant missing");
+    for (const area of input.areas) {
+      const deptKey = researchAreaDepartment(area)!;
+      const [dept] = await tx
+        .select()
+        .from(departments)
+        .where(and(eq(departments.universityId, u.id), eq(departments.key, deptKey)));
+      if (!dept?.operational) {
+        throw new UniversityError("department_not_open", `department ${deptKey} must be open before researching ${area}`);
+      }
+      const [grant] = await tx
+        .select()
+        .from(researchGrants)
+        .where(and(eq(researchGrants.universityId, u.id), eq(researchGrants.scope, "faculty"), eq(researchGrants.facultyId, dept.facultyId)));
+      if (!grant) {
+        const [school] = await tx.select().from(faculties).where(eq(faculties.id, dept.facultyId));
+        await tx.insert(researchGrants).values({
+          id: crypto.randomUUID(),
+          universityId: u.id,
+          scope: "faculty",
+          parentId: root.id,
+          facultyId: dept.facultyId,
+          title: `${school!.name} budget`,
+          capMicros: root.capMicros,
+        });
+        report.schoolGrantsAdded.push(school!.key);
+      }
+      if (!u.approvedScope.includes(area) && !report.areasAdded.includes(area)) report.areasAdded.push(area);
+    }
+    if (report.areasAdded.length || report.schoolGrantsAdded.length) {
+      const scope = [...u.approvedScope, ...report.areasAdded];
+      await tx.update(universities).set({ approvedScope: scope, updatedAt: new Date() }).where(eq(universities.id, u.id));
+      await recordInstitutionalDecision(tx, {
+        universityId: u.id,
+        actorKind: "human",
+        actorId: input.humanActorId,
+        decision: "research_scope_extended",
+        targetType: "university",
+        targetId: u.id,
+        rationale: input.reason ?? `Research scope extended: ${report.areasAdded.join(", ")}`,
+        meta: { ...report, scope },
       });
     }
     return report;

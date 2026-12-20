@@ -9,7 +9,7 @@
 import { LlmProviderError, parseJsonObject, type LlmCompletion, type LlmProvider } from "@coppergate/llm";
 import {
   isReviewOutcome,
-  MVP_RESEARCH_AREAS,
+  isResearchArea,
   NOVELTY_ASSESSMENTS,
   type NoveltyAssessment,
   type ResearchArea,
@@ -93,7 +93,7 @@ export class LlmMind implements AcademicMind {
       { scope: ctx.approvedScope, library: this.libraryView(ctx), knownProjects: ctx.knownProjects, parent: ctx.parent },
     );
     const area = str(obj.area) as ResearchArea;
-    if (obj.none || !(MVP_RESEARCH_AREAS as readonly string[]).includes(area) || !ctx.approvedScope.includes(area)) {
+    if (obj.none || !isResearchArea(area) || !ctx.approvedScope.includes(area)) {
       return { value: null, usage };
     }
     const question = str(obj.question, 600);

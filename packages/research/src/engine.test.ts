@@ -16,6 +16,10 @@ import {
   getPublication,
   getRunArtifact,
   insertTestUser,
+  openDepartment,
+  openResearchScope,
+  departments,
+  researchGrants,
   listArchive,
   knowledgeRecords,
   listPublications,
@@ -212,6 +216,62 @@ describe("autonomous research engine — mathematics MVP", { skip }, () => {
     await setUniversityState(db, { universityId, to: "paused", humanUserId: userId });
     r = await universityTick(deps(db, "w3", clock), universityId);
     assert.equal(r.proposed + r.steps.length, 0);
+  });
+
+  it("researches computer science once a human opens the CSAI scope", { timeout: 600_000 }, async () => {
+    const { userId, universityId } = await setup(db);
+    const clock = { t: Date.now() };
+    // Only the CS scope in this scenario (the mathematics run is covered above).
+    await db.update(universities).set({ approvedScope: [] }).where(eq(universities.id, universityId));
+    await setUniversityState(db, { universityId, to: "running", humanUserId: userId });
+
+    // The department must be open before its areas can be researched.
+    await assert.rejects(
+      openResearchScope(db, { universityId, areas: ["theory-of-computation"], humanActorId: userId }),
+      /must be open/,
+    );
+    await assert.rejects(openResearchScope(db, { universityId, areas: ["machine-learning"], humanActorId: userId }), /unknown research area/);
+    await openDepartment(db, { universityId, departmentKey: "computer-science-ai", humanActorId: userId });
+    // Open but not yet in scope: CS agents teach only.
+    assert.equal((await universityTick(deps(db, "w1", clock), universityId)).proposed, 0);
+    const report = await openResearchScope(db, {
+      universityId,
+      areas: ["theory-of-computation", "programming-languages"],
+      humanActorId: userId,
+    });
+    assert.deepEqual(report.areasAdded, ["theory-of-computation", "programming-languages"]);
+    assert.deepEqual(report.schoolGrantsAdded, ["computer-science"]);
+    const again = await openResearchScope(db, { universityId, areas: ["theory-of-computation"], humanActorId: userId });
+    assert.deepEqual(again, { areasAdded: [], schoolGrantsAdded: [] });
+    const grants = await db.select().from(researchGrants).where(eq(researchGrants.universityId, universityId));
+    assert.equal(grants.filter((g) => g.scope === "faculty").length, 2);
+
+    for (let i = 0; i < 200; i++) {
+      clock.t += 60_000;
+      await universityTick(deps(db, "w1", clock), universityId, { maxSteps: 6 });
+      const projects = await db.select().from(researchProjects).where(eq(researchProjects.universityId, universityId));
+      const done = projects.filter((p) => ["Published", "Rejected", "Suspended"].includes(p.state));
+      if (projects.length >= 6 && done.length === projects.length) break;
+    }
+    const projects = await db.select().from(researchProjects).where(eq(researchProjects.universityId, universityId));
+    const summary = projects.map((p) => `${p.title} [${p.area}]: ${p.state}/${p.epistemicStatus}`).join("\n");
+    assert.equal(projects.length, 6, summary);
+    const [csai] = await db.select().from(departments).where(eq(departments.id, projects[0]!.departmentId));
+    assert.equal(csai?.key, "computer-science-ai");
+    assert.ok(projects.every((p) => p.departmentId === csai!.id && ["theory-of-computation", "programming-languages"].includes(p.area)), summary);
+    const byTitle = new Map(projects.map((p) => [p.title, p]));
+    for (const t of ["Insertion sort preserves length", "Iterative Fibonacci is correct", "Accumulator sum equals recursive sum", "Reversing a list twice", "Map fusion"]) {
+      const p = byTitle.get(t);
+      assert.equal(p?.state, "Published", `${t}\n${summary}`);
+      assert.equal(p?.epistemicStatus, "formally_verified");
+      assert.equal(p?.novelty, "rediscovery");
+    }
+    const fusionRuns = await db.select().from(verificationRuns).where(eq(verificationRuns.projectId, byTitle.get("Map fusion")!.id));
+    assert.ok(fusionRuns.some((v) => v.status === "rejected_shortcut"), "sorry was rejected");
+    const no11 = byTitle.get("Binary strings without two consecutive ones")!;
+    assert.equal(no11.state, "Rejected", summary);
+    const failed = await db.select().from(knowledgeRecords).where(eq(knowledgeRecords.projectId, no11.id));
+    assert.ok(failed.some((k) => k.kind === "failed_approach" && /counterexample n=3/.test(k.body)), "counterexample archived");
   });
 
   it("suspends research gracefully when funding runs out", { timeout: 120_000 }, async () => {

@@ -55,6 +55,7 @@ import {
   isDiminishingReturn,
   readPaper,
   isResearchState,
+  researchAreaDepartment,
   type NoveltyAssessment,
   type ResearchLimits,
   type ResearchState,
@@ -917,6 +918,10 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
   if (!proposer.departmentId) return 0;
 
   const [dept] = await db.select().from(departments).where(eq(departments.id, proposer.departmentId));
+  // A proposer researches only the approved areas its own department covers
+  // (a mathematician does not open a programming-languages project).
+  const proposerScope = university.approvedScope.filter((a) => researchAreaDepartment(a) === dept?.key);
+  if (!proposerScope.length) return 0;
   const fg = dept ? await getFacultyGrant(db, university.id, dept.facultyId) : null;
   if (!fg) return 0;
   const funds = await canSpend(db, fg.id, 1);
@@ -943,7 +948,7 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
   try {
     r = await mind.proposeQuestion({
       agent: toMindAgent(proposer),
-      approvedScope: university.approvedScope,
+      approvedScope: proposerScope,
       library: await library(db, university.id),
       knownProjects: known,
       parent: parent ? { title: parent.title, question: parent.question, result: parent.epistemicStatus } : null,

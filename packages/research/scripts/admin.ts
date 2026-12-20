@@ -5,6 +5,7 @@
  *
  *   ADMIN_ACTION=open-department ADMIN_TARGET=computer-science-ai
  *   ADMIN_ACTION=approve-course  ADMIN_TARGET=CSAI.1000
+ *   ADMIN_ACTION=open-research-scope ADMIN_TARGET=theory-of-computation,programming-languages
  *   ADMIN_ACTION=confer-degree   ADMIN_TARGET=<thesis id>
  *   ADMIN_ACTION=status
  *
@@ -22,6 +23,7 @@ import {
   institutionalDecisions,
   listUniversityStructure,
   openDepartment,
+  openResearchScope,
   universities,
 } from "@coppergate/db";
 
@@ -52,6 +54,11 @@ try {
     if (!founded) throw new Error("no founding administrator on record");
     const course = await approveCourse(db, { universityId: u.id, courseId: c.id, humanUserId: founded.actorId });
     console.log(JSON.stringify({ action, target, state: course.state }));
+  } else if (action === "open-research-scope") {
+    const areas = target.split(",").map((a) => a.trim()).filter(Boolean);
+    if (!areas.length) throw new Error("ADMIN_TARGET (comma-separated research areas) is required");
+    const report = await openResearchScope(db, { universityId: u.id, areas, humanActorId: actor, reason: `Research scope extended by ${actor} via the admin workflow` });
+    console.log(JSON.stringify({ action, areas, report }));
   } else if (action === "confer-degree") {
     if (!target) throw new Error("ADMIN_TARGET (thesis id) is required");
     const t = await conferMasterDegree(db, { universityId: u.id, thesisId: target, humanActorId: actor });
@@ -63,6 +70,7 @@ try {
       JSON.stringify(
         {
           state: u.state,
+          approvedScope: u.approvedScope,
           schools: s.map((f) => ({ key: f.key, name: f.name, operational: f.operational, departments: f.departments.map((d) => `${d.key}${d.operational ? " (open)" : ""}`) })),
           courses: cs,
           theses: (await listTheses(db, u.id)).map((r) => ({

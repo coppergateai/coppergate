@@ -1,8 +1,13 @@
-import { describe, it } from "node:test";
+import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CSAI_PROGRAMS,
   CSAI_SUBJECTS,
+  CS_RESEARCH_AREAS,
+  MVP_RESEARCH_AREAS,
+  SCHOOL_CATALOG,
+  isResearchArea,
+  researchAreaDepartment,
   FACULTY_CATALOG,
   RETIRED_SCHOOL_KEYS,
   csaiSubarea,
@@ -70,4 +75,16 @@ describe("professorial titles", () => {
     assert.equal(professorialTitle({ formallyVerified: 6, accurateReviews: 4, supervisedCompletions: 1 }), "associate_professor");
     assert.equal(professorialTitle({ formallyVerified: 12, accurateReviews: 8, supervisedCompletions: 2 }), "professor");
   });
+});
+
+test("CS research areas are CSAI research groups and map to that department", () => {
+  const csai = SCHOOL_CATALOG.flatMap((s) => s.departments).find((d) => d.key === "computer-science-ai")!;
+  for (const area of CS_RESEARCH_AREAS) {
+    assert.ok(csai.researchAreas.some((g) => g.key === area), area);
+    assert.equal(researchAreaDepartment(area), "computer-science-ai");
+    assert.ok(isResearchArea(area));
+  }
+  for (const area of MVP_RESEARCH_AREAS) assert.equal(researchAreaDepartment(area), "mathematics");
+  assert.equal(researchAreaDepartment("machine-learning"), null);
+  assert.equal(isResearchArea("machine-learning"), false);
 });
