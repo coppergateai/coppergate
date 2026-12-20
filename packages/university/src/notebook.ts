@@ -10,7 +10,9 @@
 
 export type NotebookOutput =
   | { output_type: "stream"; name: "stdout" | "stderr"; text: string[] }
-  | { output_type: "execute_result"; execution_count: number; data: { "text/plain": string[] }; metadata: Record<string, never> }
+  | { output_type: "execute_result"; execution_count: number; data: { "text/plain": string[]; "text/html"?: string[] }; metadata: Record<string, never> }
+  /** Inline figures: image/png is base64, as Jupyter and Colab store it. */
+  | { output_type: "display_data"; data: { "image/png"?: string; "text/plain": string[] }; metadata: Record<string, never> }
   | { output_type: "error"; ename: string; evalue: string; traceback: string[] };
 
 export type NotebookCell =

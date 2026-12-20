@@ -4,7 +4,8 @@
  * too; their status travels with them.
  *
  * - Verification artifacts: proofs, experiments and notebooks (input), and
- *   executed notebooks and stdout (output), from verification_runs.
+ *   executed notebooks, stdout and matplotlib figures (PNG) (output), from
+ *   verification_runs.
  * - Colab notebooks: every Python experiment can also be downloaded as an
  *   .ipynb to open in Google Colab or Jupyter.
  * - Papers: every Journal publication as Markdown, LaTeX and BibTeX.
@@ -32,7 +33,7 @@ import { listExternalLiterature } from "./literature.js";
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type DbOrTx = Database | Tx;
 
-type StoredArtifact = { name: string; sha256: string; bytes: number; content?: string };
+type StoredArtifact = { name: string; sha256: string; bytes: number; content?: string; encoding?: "base64" };
 
 export type ArchiveArtifact = {
   name: string;
@@ -122,10 +123,12 @@ export async function listArchive(db: DbOrTx, universityId: string, opts: { limi
   };
 }
 
-export type ArchiveFile = { name: string; content: string; contentType: string; sha256: string };
+/** content is text, or raw bytes for binary artifacts such as PNG figures. */
+export type ArchiveFile = { name: string; content: string | Uint8Array<ArrayBuffer>; contentType: string; sha256: string };
 
 function contentType(name: string): string {
   if (name.endsWith(".ipynb")) return "application/x-ipynb+json";
+  if (name.endsWith(".png")) return "image/png";
   if (name.endsWith(".json")) return "application/json";
   if (name.endsWith(".md")) return "text/markdown; charset=utf-8";
   if (name.endsWith(".tex")) return "application/x-tex; charset=utf-8";
@@ -147,7 +150,8 @@ export async function getRunArtifact(db: DbOrTx, universityId: string, runId: st
   const stored = [...artifactsOf(run.inputArtifacts), ...artifactsOf(run.outputArtifacts)].find((a) => a.name === name);
   if (stored) {
     if (typeof stored.content !== "string") return null;
-    return { name, content: stored.content, contentType: contentType(name), sha256: stored.sha256 };
+    const content = stored.encoding === "base64" ? new Uint8Array(Buffer.from(stored.content, "base64")) : stored.content;
+    return { name, content, contentType: contentType(name), sha256: stored.sha256 };
   }
   if (isPythonRun(run) && name === notebookName(run)) {
     const src = artifactsOf(run.inputArtifacts).find((a) => typeof a.content === "string")?.content;
