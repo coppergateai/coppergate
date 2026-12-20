@@ -29,6 +29,7 @@ import {
   recordPeerReview,
   recordVerificationRun,
   releaseResearchLease,
+  researchEvents,
   researchProjects,
   researchTransitions,
   reviewAgentRank,
@@ -799,8 +800,18 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
     .where(and(eq(researchProjects.universityId, university.id), inArray(researchProjects.proposerAgentId, proposers.map((p) => p.id))))
     .groupBy(researchProjects.proposerAgentId);
   const n = (id: string) => counts.find((c) => c.id === id)?.n ?? 0;
-  proposers.sort((a, b) => n(a.id) - n(b.id) || a.name.localeCompare(b.name));
-  const proposer = proposers[0]!;
+  // A proposer who found nothing new in the last day steps aside, so one
+  // exhausted mind cannot block the rotation for everyone else.
+  const since = new Date((deps.now?.() ?? new Date()).getTime() - 86_400_000);
+  const idle = await db
+    .select({ id: researchEvents.agentId })
+    .from(researchEvents)
+    .where(and(eq(researchEvents.universityId, university.id), eq(researchEvents.kind, "no_proposal"), gte(researchEvents.createdAt, since)));
+  const idleIds = new Set(idle.map((r) => r.id));
+  const ready = proposers.filter((p) => !idleIds.has(p.id));
+  if (!ready.length) return 0;
+  ready.sort((a, b) => n(a.id) - n(b.id) || a.name.localeCompare(b.name));
+  const proposer = ready[0]!;
   if (!proposer.departmentId) return 0;
 
   const [dept] = await db.select().from(departments).where(eq(departments.id, proposer.departmentId));
