@@ -17,6 +17,7 @@ export function UniversityNav({ base, isOwner }: Props) {
     { href: `${base}/library`, label: "Library" },
     { href: `${base}/journal`, label: "Journal" },
     { href: `${base}/archive`, label: "Archive" },
+    { href: `${base}/bulletin`, label: "Weekly bulletin" },
     ...(isOwner ? [{ href: `${base}/admin`, label: "Administration" }] : []),
   ];
   return (

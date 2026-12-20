@@ -12,3 +12,4 @@ export * from "./notebook.js";
 export * from "./literature.js";
 export * from "./paper.js";
 export * from "./thesis.js";
+export * from "./bulletin.js";

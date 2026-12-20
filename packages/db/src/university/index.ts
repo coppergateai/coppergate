@@ -13,3 +13,4 @@ export * from "./literature.js";
 export * from "./archive.js";
 export * from "./thesis-schema.js";
 export * from "./thesis.js";
+export * from "./bulletin.js";
