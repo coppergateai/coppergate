@@ -10,11 +10,20 @@
  *   TICK_MAX_STEPS      research steps per university per tick (default 6)
  *
  * Paused or stopped universities are never touched. Agent minds come from each
- * agent's own model config; deterministic agents cost nothing.
+ * agent's own model config; deterministic agents cost nothing. Paid models run
+ * only with LLM_PAID_ENABLED=1 and a human-set monthly cap (see docs/university/LLM.md).
+ * Each tick also runs the education engine (courses, exams, grading).
  */
 import { eq } from "drizzle-orm";
 import { closeDb, createDb, universities } from "@coppergate/db";
-import { createInstruments, createMindResolver, universityTick } from "../src/index.js";
+import {
+  createInstruments,
+  createMindResolver,
+  createPaidLlmGuard,
+  createTeachingMindResolver,
+  educationTick,
+  universityTick,
+} from "../src/index.js";
 
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is required");
@@ -29,6 +38,8 @@ if (!instruments.ok) throw new Error(instruments.message);
 
 const db = createDb(url, { max: 2 });
 const mindFor = createMindResolver();
+const teachingMindFor = createTeachingMindResolver();
+const paidLlm = createPaidLlmGuard(db);
 const deadline = Date.now() + durationMs;
 let totalSteps = 0;
 let totalProposed = 0;
@@ -51,6 +62,7 @@ try {
             db,
             workerId,
             mindFor,
+            paidLlm,
             lean: instruments.lean,
             python: instruments.python,
             projectGrantMicros: Number(process.env.RESEARCH_PROJECT_GRANT_MICROS ?? 200_000),
@@ -66,6 +78,17 @@ try {
           totalSteps += report.steps.length;
           console.log(`[${u.name}] proposed=${report.proposed} steps=${report.steps.map((s) => s.kind).join(",")}`);
         }
+        const edu = await educationTick(
+          { db, teachingMindFor, paidLlm, lean: instruments.lean, python: instruments.python, log: (msg, meta) => console.warn(msg, meta ?? "") },
+          u.id,
+          { maxActions: maxSteps * 2 },
+        );
+        if (edu.actions.length) {
+          didWork = true;
+          totalSteps += edu.actions.length;
+          console.log(`[${u.name}] education: ${edu.actions.join("; ")}`);
+        }
+        if (edu.waiting) console.log(`[${u.name}] education waiting: ${edu.waiting}`);
       } catch (e) {
         console.error(`[${u.name}] tick failed: ${(e as Error).message}`);
       }

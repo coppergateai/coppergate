@@ -1,10 +1,12 @@
 /**
- * LlmMind — an AcademicMind backed by an OpenAI-compatible chat endpoint.
+ * LlmMind — an AcademicMind backed by a paid model provider (Anthropic or an
+ * OpenAI-compatible endpoint).
  *
- * Optional and never used in CI. Outputs are untrusted drafts: the engine
- * validates shapes, drops unknown library ids, and instruments decide truth.
+ * Never used in CI. Outputs are untrusted drafts: the engine validates
+ * shapes, drops unknown library ids, and instruments decide truth. Every call
+ * reports its exact cost; the engine checks the paid-LLM policy before it.
  */
-import { chatCompletionJson, parseJsonObject, type LlmChatConfig } from "@coppergate/llm";
+import { LlmProviderError, parseJsonObject, type LlmCompletion, type LlmProvider } from "@coppergate/llm";
 import {
   isReviewOutcome,
   MVP_RESEARCH_AREAS,
@@ -13,10 +15,11 @@ import {
   type ResearchArea,
   type ReviewOutcome,
 } from "@coppergate/university";
+import { BilledCallError } from "./mind.js";
 import type {
   AcademicMind,
   CandidateDraft,
-  MindResult,
+  MindUsage,
   ProjectContext,
   ProposalContext,
 } from "./mind.js";
@@ -36,28 +39,45 @@ function str(v: unknown, max = 8000): string {
   return typeof v === "string" ? v.slice(0, max) : "";
 }
 
-export class LlmMind implements AcademicMind {
-  constructor(
-    private readonly config: LlmChatConfig,
-    private readonly microsPer1kTokens = 2_000,
-  ) {}
+export function usageOf(c: Pick<LlmCompletion, "inputTokens" | "outputTokens" | "costMicros" | "provider" | "model">): MindUsage {
+  return { tokens: c.inputTokens + c.outputTokens, costMicros: c.costMicros, provider: c.provider, model: c.model, paid: true };
+}
 
-  private async ask(task: string, payload: unknown): Promise<{ obj: Record<string, unknown>; usage: MindResult<null>["usage"] }> {
-    const r = await chatCompletionJson(this.config, {
-      system: SYSTEM,
-      user: `${task}\n\nContext JSON:\n${JSON.stringify(payload).slice(0, 24_000)}`,
-    });
-    const obj = parseJsonObject(r.content);
-    if (!obj) throw new Error("mind returned non-JSON output");
-    return {
-      obj,
-      usage: {
-        tokens: r.totalTokens,
-        costMicros: Math.ceil((r.totalTokens / 1000) * this.microsPer1kTokens),
-        provider: "openai-compatible",
-        model: r.model,
-      },
-    };
+/** One JSON call through a provider; billed failures surface as BilledCallError. */
+export async function askJson(
+  provider: LlmProvider,
+  system: string,
+  task: string,
+  payload: unknown,
+): Promise<{ obj: Record<string, unknown>; usage: MindUsage }> {
+  let r: LlmCompletion;
+  try {
+    r = await provider.complete({ system, user: `${task}\n\nContext JSON:\n${JSON.stringify(payload).slice(0, 24_000)}` });
+  } catch (e) {
+    const billed = (e as { completion?: LlmCompletion }).completion;
+    if (e instanceof LlmProviderError && billed) throw new BilledCallError(e.message, usageOf(billed));
+    throw e;
+  }
+  const obj = parseJsonObject(r.content);
+  if (!obj) throw new BilledCallError("mind returned non-JSON output", usageOf(r));
+  return { obj, usage: usageOf(r) };
+}
+
+/** Worst-case cost of one call with a full-size context. */
+export function estimateCall(provider: LlmProvider, system: string): number {
+  return provider.estimateMaxCostMicros({ system, user: "x".repeat(26_000) });
+}
+
+export class LlmMind implements AcademicMind {
+  readonly paid = true;
+  constructor(private readonly provider: LlmProvider) {}
+
+  estimateMaxCostMicros(): number {
+    return estimateCall(this.provider, SYSTEM);
+  }
+
+  private ask(task: string, payload: unknown) {
+    return askJson(this.provider, SYSTEM, task, payload);
   }
 
   private libraryView(ctx: { library: ProjectContext["library"] }) {

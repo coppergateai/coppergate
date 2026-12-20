@@ -246,6 +246,13 @@
       "when": 1730000000000,
       "tag": "0034_university",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1730000000001,
+      "tag": "0035_education",
+      "breakpoints": true
     }
   ]
 }

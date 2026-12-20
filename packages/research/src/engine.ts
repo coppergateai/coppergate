@@ -56,7 +56,8 @@ import {
   type ResearchState,
   type VerificationStatus,
 } from "@coppergate/university";
-import type { CandidateDraft, LibraryEntry, MindAgent, MindResolver, MindUsage, ProjectContext } from "./mind.js";
+import { BilledCallError, type CandidateDraft, type LibraryEntry, type MindAgent, type MindResolver, type MindUsage, type PaidCapable, type ProjectContext } from "./mind.js";
+import { LlmBudgetError, type PaidLlmGuard } from "./paid-llm.js";
 
 export type EngineDeps = {
   db: Database;
@@ -70,6 +71,8 @@ export type EngineDeps = {
   instrumentMicrosPerSecond?: number;
   /** Grant allocated to each approved project. */
   projectGrantMicros?: number;
+  /** Required for agents on paid providers; without it paid minds never run. */
+  paidLlm?: PaidLlmGuard;
   log?: (msg: string, meta?: Record<string, unknown>) => void;
 };
 
@@ -87,7 +90,7 @@ export class RetryableStepError extends Error {
   }
 }
 /** Step cannot proceed until something external changes (e.g. needs an approver). */
-class WaitError extends Error {
+export class WaitError extends Error {
   constructor(message: string, readonly delayMs: number) {
     super(message);
     this.name = "WaitError";
@@ -95,6 +98,18 @@ class WaitError extends Error {
 }
 
 const SYSTEM = "system:research-engine";
+
+/** Paid minds need the guard and an open budget; otherwise the step waits. */
+export async function checkPaidLlm(deps: { paidLlm?: PaidLlmGuard }, universityId: string, mind: PaidCapable): Promise<void> {
+  if (!mind.paid) return;
+  if (!deps.paidLlm) throw new WaitError("paid LLM guard is not configured", 6 * 60 * 60_000);
+  try {
+    await deps.paidLlm.check(universityId, mind.estimateMaxCostMicros?.() ?? 1);
+  } catch (e) {
+    if (e instanceof LlmBudgetError) throw new WaitError(`Paid LLM blocked: ${e.message}`, 6 * 60 * 60_000);
+    throw e;
+  }
+}
 
 function limitsOf(u: University): ResearchLimits {
   return { ...DEFAULT_RESEARCH_LIMITS, ...(u.limits as Partial<ResearchLimits>) };
@@ -229,7 +244,7 @@ class Step {
       projectId: this.project.id,
       agentId,
       quantity: String(usage.tokens),
-      meta: { provider: usage.provider, model: usage.model, op },
+      meta: { provider: usage.provider, model: usage.model, op, paid: usage.paid === true },
     });
     if (!r.ok) throw new GrantExhaustedError(`${r.code} at ${r.scope} grant`);
   }
@@ -241,12 +256,15 @@ class Step {
   }
 
   async think<T>(agent: AcademicAgentRow, op: string, fn: (mind: ReturnType<MindResolver>) => Promise<{ value: T; usage: MindUsage }>): Promise<T> {
-    await this.ensureFunds(1);
     const mind = this.deps.mindFor(toMindAgent(agent));
+    const estimate = mind.paid ? (mind.estimateMaxCostMicros?.() ?? 1) : 1;
+    await this.ensureFunds(estimate);
+    await checkPaidLlm(this.deps, this.university.id, mind);
     let r: { value: T; usage: MindUsage };
     try {
       r = await fn(mind);
     } catch (e) {
+      if (e instanceof BilledCallError) await this.charge(op, e.usage, agent.id);
       throw new RetryableStepError(`${agent.name} (${agent.provider}/${agent.model}) ${op} failed: ${(e as Error).message}`);
     }
     await this.charge(op, r.usage, agent.id);
@@ -772,7 +790,8 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
   const db = deps.db;
   const agents = await activeAgents(db, university.id);
   // Rotate proposers among researchers and students (professors approve).
-  const proposers = agents.filter((a) => a.role === "researcher" || a.role === "student");
+  // Undergraduates take courses; they do not propose research.
+  const proposers = agents.filter((a) => (a.role === "researcher" || a.role === "student") && a.rank !== "undergraduate");
   if (!proposers.length) return 0;
   const counts = await db
     .select({ id: researchProjects.proposerAgentId, n: sql<number>`count(*)::int` })
@@ -801,6 +820,12 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
     .orderBy(desc(researchProjects.updatedAt))
     .limit(1);
   const mind = deps.mindFor(toMindAgent(proposer));
+  try {
+    await checkPaidLlm(deps, university.id, mind);
+  } catch (e) {
+    await appendResearchEvent(db, { universityId: university.id, agentId: proposer.id, kind: "proposal_deferred", summary: (e as Error).message.slice(0, 300) });
+    return 0;
+  }
   let r;
   try {
     r = await mind.proposeQuestion({
@@ -811,6 +836,18 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
       parent: parent ? { title: parent.title, question: parent.question, result: parent.epistemicStatus } : null,
     });
   } catch (e) {
+    if (e instanceof BilledCallError) {
+      await recordGrantSpend(db, {
+        universityId: university.id,
+        grantId: fg.id,
+        costMicros: e.usage.costMicros,
+        kind: "llm_tokens",
+        idempotencyKey: `proposal-failed:${proposer.id}:${now()}`,
+        agentId: proposer.id,
+        quantity: String(e.usage.tokens),
+        meta: { op: "propose", provider: e.usage.provider, model: e.usage.model, paid: true },
+      });
+    }
     await appendResearchEvent(db, { universityId: university.id, agentId: proposer.id, kind: "proposal_failed", summary: (e as Error).message.slice(0, 300) });
     return 0;
   }
@@ -822,7 +859,7 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
     idempotencyKey: `proposal:${proposer.id}:${now()}`,
     agentId: proposer.id,
     quantity: String(r.usage.tokens),
-    meta: { op: "propose", provider: r.usage.provider, model: r.usage.model },
+    meta: { op: "propose", provider: r.usage.provider, model: r.usage.model, paid: r.usage.paid === true },
   });
   if (!spend.ok || !r.value) {
     if (!r.value) {

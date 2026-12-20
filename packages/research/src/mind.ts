@@ -7,7 +7,30 @@
  */
 import type { NoveltyAssessment, ResearchArea, ReviewOutcome } from "@coppergate/university";
 
-export type MindUsage = { tokens: number; costMicros: number; provider: string; model: string };
+export type MindUsage = {
+  tokens: number;
+  costMicros: number;
+  provider: string;
+  model: string;
+  /** True for calls billed by an external model provider. */
+  paid?: boolean;
+};
+
+/** Shared by every mind that may cost real money. */
+export interface PaidCapable {
+  /** True when calls go to a paid provider; the engine then checks the paid-LLM policy first. */
+  readonly paid?: boolean;
+  /** Worst-case cost of the next call, used before the call is made. */
+  estimateMaxCostMicros?(): number;
+}
+
+/** Raised by a paid mind when a call failed after it was billed (refusal, truncation). */
+export class BilledCallError extends Error {
+  constructor(message: string, readonly usage: MindUsage) {
+    super(message);
+    this.name = "BilledCallError";
+  }
+}
 
 export type MindAgent = {
   id: string;
@@ -92,7 +115,7 @@ export type PaperDraft = {
 
 export type MindResult<T> = { value: T; usage: MindUsage };
 
-export interface AcademicMind {
+export interface AcademicMind extends PaidCapable {
   proposeQuestion(ctx: ProposalContext): Promise<MindResult<Proposal | null>>;
   assessFeasibility(ctx: ProjectContext): Promise<MindResult<Feasibility>>;
   reviewLiterature(ctx: ProjectContext): Promise<MindResult<LiteratureReview>>;

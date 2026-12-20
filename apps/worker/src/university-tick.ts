@@ -5,7 +5,14 @@
  */
 import { eq } from "drizzle-orm";
 import { createDb, universities, type Database } from "@coppergate/db";
-import { createInstruments, createMindResolver, universityTick } from "@coppergate/research";
+import {
+  createInstruments,
+  createMindResolver,
+  createPaidLlmGuard,
+  createTeachingMindResolver,
+  educationTick,
+  universityTick,
+} from "@coppergate/research";
 import type { Logger } from "@coppergate/telemetry";
 
 export async function runUniversityTicks(input: {
@@ -24,6 +31,8 @@ export async function runUniversityTicks(input: {
     .from(universities)
     .where(eq(universities.state, "running"));
   const mindFor = createMindResolver();
+  const teachingMindFor = createTeachingMindResolver();
+  const paidLlm = createPaidLlmGuard(input.db);
   for (const u of running) {
     try {
       const report = await universityTick(
@@ -31,6 +40,7 @@ export async function runUniversityTicks(input: {
           db: input.db,
           workerId: input.workerId,
           mindFor,
+          paidLlm,
           lean: instruments.lean,
           python: instruments.python,
           projectGrantMicros: Number(process.env.RESEARCH_PROJECT_GRANT_MICROS ?? 200_000),
@@ -46,6 +56,14 @@ export async function runUniversityTicks(input: {
           proposed: report.proposed,
           steps: report.steps.map((s) => s.kind),
         });
+      }
+      const edu = await educationTick(
+        { db: input.db, teachingMindFor, paidLlm, lean: instruments.lean, python: instruments.python },
+        u.id,
+        { maxActions: 8 },
+      );
+      if (edu.actions.length || edu.waiting) {
+        input.log.info("education tick", { universityId: u.id, actions: edu.actions, waiting: edu.waiting });
       }
     } catch (e) {
       input.log.error("university tick failed", { universityId: u.id, error: (e as Error).message });

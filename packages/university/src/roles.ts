@@ -144,7 +144,8 @@ export function assertNotSelfDealing(input: {
 }
 
 /** Academic rank — earned through verified contributions only. */
-export const ACADEMIC_RANKS = ["student", "researcher", "professor"] as const;
+/** "undergraduate" is admitted by a human and studies courses; research ranks start at "student". */
+export const ACADEMIC_RANKS = ["undergraduate", "student", "researcher", "professor"] as const;
 export type AcademicRank = (typeof ACADEMIC_RANKS)[number];
 
 export type ContributionRecord = {
