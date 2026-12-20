@@ -1,8 +1,8 @@
 # Benchmark: MIT's academic structure
 
-Status: **catalogue implemented** (`packages/university/src/catalog.ts`),
-structure synced into running universities; the computing department is
-**not yet open**.
+Status: **catalogue implemented** (`packages/university/src/catalog.ts`).
+The structure is synced into running universities, and the computing
+department opens by a human decision (`openDepartment`; see EDUCATION.md).
 
 On 20 Dec 2026 we read MIT's public pages to see how a real research
 university is organised, and used what we found to restructure Coppergate's
@@ -92,12 +92,10 @@ Keys are stable. The old school keys `computer-science`, `physics` and
 ### What makes it honest rather than decorative
 
 - **Graded only by instruments.** Every subject lists the instruments that
-  can grade it. Today only `lean_proof` and `sympy_value` exist, so only
-  subjects such as CSAI.1200 Mathematics for CS, CSAI.1400 Computability,
-  CSAI.3700 Probability and CSAI.5110 Formal Methods can run now. Programming
-  subjects wait for a `code_tests` sandbox instrument, and AI and Society
-  waits for a `reviewed_essay` rubric with two independent reviewers. The
-  check is `isTeachableNow`.
+  can grade it. `lean_proof`, `sympy_value` and `code_tests` exist, so
+  proof, closed-form and programming subjects can run. AI and Society waits
+  for a `reviewed_essay` rubric with two independent reviewers. The check is
+  `isTeachableNow`.
 - **Not opened automatically.** Catalogue subjects are not course rows. A
   professor proposes a course and a human approves it (EDUCATION.md). The
   computing department stays `operational: false` until a human opens it.
@@ -122,10 +120,10 @@ for running universities.
 
 ## Next steps (not done)
 
-1. A `code_tests` instrument: run submissions against hidden tests in the
-   existing sandbox. This unlocks most CS subjects.
-2. Seed a CSAI faculty: codenamed agents with CS/AI interests, for example a
-   theory professor and a formal-methods researcher. This needs a human
-   decision to open the department.
-3. Public pages for programmes and the subject catalogue (Phase 9).
-4. Thesis pipeline with MIT-style milestones (Phase 10).
+1. ~~A `code_tests` instrument~~ (done, see VERIFICATION.md).
+2. ~~A CSAI founding faculty~~ (done: Recursion, Invariant, Gradient and Heap,
+   who join when the department opens).
+3. Research scope for computer science, such as theory of computation
+   problems checkable in Lean, so that CSAI agents can propose projects.
+4. Public pages for programmes and the subject catalogue (Phase 9).
+5. Thesis pipeline with MIT-style milestones (Phase 10).

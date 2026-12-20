@@ -58,7 +58,7 @@ describe("institutional catalogue", () => {
     const now = CSAI_SUBJECTS.filter((s) => isTeachableNow(s.instruments)).map((s) => s.code);
     assert.ok(now.includes("CSAI.1200"));
     assert.ok(now.includes("CSAI.3700"));
-    assert.ok(!now.includes("CSAI.1000"));
+    assert.ok(now.includes("CSAI.1000"), "programming is graded by code tests");
     assert.ok(!now.includes("CSAI.3950"));
   });
 });

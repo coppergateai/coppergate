@@ -98,7 +98,7 @@ try {
           console.log(`[${u.name}] proposed=${report.proposed} steps=${report.steps.map((s) => s.kind).join(",")}`);
         }
         const edu = await educationTick(
-          { db, teachingMindFor, paidLlm, lean: instruments.lean, python: instruments.python, log: (msg, meta) => console.warn(msg, meta ?? "") },
+          { db, teachingMindFor, paidLlm, lean: instruments.lean, python: instruments.python, code: instruments.code, log: (msg, meta) => console.warn(msg, meta ?? "") },
           u.id,
           { maxActions: maxSteps * 2 },
         );

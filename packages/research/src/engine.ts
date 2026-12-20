@@ -755,7 +755,11 @@ export async function runResearchStep(deps: EngineDeps, claimed: ResearchProject
     await releaseResearchLease(deps.db, { projectId: claimed.id, workerId: deps.workerId });
     return { kind: "idle" };
   }
-  const agents = await activeAgents(deps.db, university.id);
+  // A project is staffed from its own department; reviewers and verifiers
+  // serve the whole university.
+  const agents = (await activeAgents(deps.db, university.id)).filter(
+    (a) => a.departmentId === claimed.departmentId || !a.departmentId || a.role === "reviewer" || a.role === "verifier",
+  );
   const step = new Step(deps, university, claimed, agents);
   const from = claimed.state;
   if (!isResearchState(from)) return { kind: "idle" };
@@ -857,7 +861,15 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
   const agents = await activeAgents(db, university.id);
   // Rotate proposers among researchers and students (professors approve).
   // Undergraduates take courses; they do not propose research.
-  const proposers = agents.filter((a) => (a.role === "researcher" || a.role === "student") && a.rank !== "undergraduate");
+  // Only agents with an interest inside the approved scope propose, so a newly
+  // opened department teaches before it researches.
+  const scope = new Set(university.approvedScope);
+  const proposers = agents.filter(
+    (a) =>
+      (a.role === "researcher" || a.role === "student") &&
+      a.rank !== "undergraduate" &&
+      a.researchInterests.some((i) => scope.has(i)),
+  );
   if (!proposers.length) return 0;
   const counts = await db
     .select({ id: researchProjects.proposerAgentId, n: sql<number>`count(*)::int` })

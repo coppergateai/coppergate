@@ -79,8 +79,12 @@ export function assertAssessmentTransition(
  *                  (verbatim) under `theoremName`, with no sorry/admit/axioms.
  *  - sympy_value:  the answer is a closed-form expression compared to the key
  *                  symbolically with SymPy.
+ *  - code_tests:   the answer is Python source implementing the published
+ *                  stub (`statement`); it is run against hidden tests
+ *                  (`keyCheck`), which students never see. The key is a
+ *                  reference solution that must pass the same tests.
  */
-export const ANSWER_KINDS = ["lean_proof", "sympy_value"] as const;
+export const ANSWER_KINDS = ["lean_proof", "sympy_value", "code_tests"] as const;
 export type AnswerKind = (typeof ANSWER_KINDS)[number];
 
 /** Grading outcome of one attempt. `error` = the instrument failed, not the student. */
@@ -233,4 +237,18 @@ export function validateSympyAnswer(answer: string): { ok: true } | { ok: false;
 export function leanAnswerProvesStatement(answer: string, statement: string): boolean {
   const norm = (x: string) => x.replace(/\s+/g, " ").trim();
   return norm(answer).includes(norm(statement));
+}
+
+/**
+ * A `code_tests` answer must define the function named in the stub and stay
+ * within a size bound; the instrument's static policy does the rest.
+ */
+export function validateCodeAnswer(answer: string, stub: string | null | undefined): { ok: true } | { ok: false; reason: string } {
+  if (!answer.trim()) return { ok: false, reason: "empty answer" };
+  if (answer.length > 20_000) return { ok: false, reason: "answer too long" };
+  const name = /def\s+([A-Za-z_]\w*)\s*\(/.exec(stub ?? "")?.[1];
+  if (name && !new RegExp(`(^|\\n)def\\s+${name}\\s*\\(`).test(answer)) {
+    return { ok: false, reason: `answer does not define ${name}` };
+  }
+  return { ok: true };
 }

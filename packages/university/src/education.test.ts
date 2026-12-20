@@ -11,6 +11,7 @@ import {
   gpa,
   leanAnswerProvesStatement,
   letterGrade,
+  validateCodeAnswer,
   validateSympyAnswer,
 } from "./index.js";
 
@@ -100,5 +101,13 @@ describe("answers", () => {
     const st = "theorem q1 (n : Nat) : n + 0 = n";
     assert.equal(leanAnswerProvesStatement("theorem  q1 (n : Nat) :\n  n + 0 = n := by simp", st), true);
     assert.equal(leanAnswerProvesStatement("theorem q1 (n : Nat) : 0 = 0 := rfl", st), false);
+  });
+});
+
+describe("code answers", () => {
+  it("must define the function named in the stub", () => {
+    assert.deepEqual(validateCodeAnswer("def fib(n):\n    return n", "def fib(n: int) -> int:"), { ok: true });
+    assert.equal(validateCodeAnswer("def fibo(n):\n    return n", "def fib(n: int) -> int:").ok, false);
+    assert.equal(validateCodeAnswer("   ", "def fib(n):").ok, false);
   });
 });

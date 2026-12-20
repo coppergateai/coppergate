@@ -25,9 +25,10 @@ import {
   setMonthlyLlmCap,
   setUniversityState,
   llmSpendThisMonth,
+  openDepartment,
   type Database,
 } from "@coppergate/db";
-import { LeanInstrument, LocalInstrumentExecutor, PythonInstrument } from "@coppergate/instruments";
+import { CodeTestsInstrument, LeanInstrument, LocalInstrumentExecutor, PythonInstrument } from "@coppergate/instruments";
 import type { LlmProvider } from "@coppergate/llm";
 import { and, eq } from "drizzle-orm";
 import { educationTick, type EducationDeps } from "./education-engine.js";
@@ -72,6 +73,7 @@ describe("education engine", () => {
       teachingMindFor: () => new DeterministicTeachingMind(),
       lean: new LeanInstrument(exec, { leanBin: LEAN_BIN }),
       python: new PythonInstrument(exec),
+      code: new CodeTestsInstrument(exec),
     };
 
     // No undergraduates yet: nothing to teach.
@@ -112,6 +114,43 @@ describe("education engine", () => {
     }
     // Not everybody is perfect: sorry-proofs and wrong closed forms were failed by the tools.
     assert.ok(roster.some((e) => Number(e.score) < 100), JSON.stringify(roster));
+
+    // Nothing new to teach: no second term opens on its own.
+    assert.deepEqual((await educationTick(deps, universityId, { maxActions: 5 })).actions, []);
+
+    // A human opens the computing department; its professor proposes CSAI.1000.
+    const opened = await openDepartment(db, { universityId, departmentKey: "computer-science-ai", humanActorId: userId });
+    assert.deepEqual(opened.agentsAdded, ["Recursion", "Invariant", "Gradient", "Heap"]);
+    r = await educationTick(deps, universityId, { maxActions: 5 });
+    assert.ok(r.actions.includes("propose CSAI.1000"), r.actions.join(", "));
+    const csai = (await listCourses(db, universityId)).find((c) => c.code === "CSAI.1000")!;
+    assert.equal(csai.state, "proposed");
+    assert.deepEqual((await educationTick(deps, universityId)).actions, []);
+    await approveCourse(db, { universityId, courseId: csai.id, humanUserId: userId });
+
+    const actions: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      r = await educationTick(deps, universityId, { maxActions: 25 });
+      actions.push(...r.actions);
+      if (r.actions.length === 0) break;
+    }
+    const terms = await listTerms(db, universityId);
+    assert.equal(terms.length, 2);
+    assert.ok(terms.every((t) => t.state === "closed"));
+    // MATH101 is not taught again to students who passed it.
+    assert.ok(!actions.some((a) => a.startsWith("lecture MATH101")), actions.join(", "));
+    const t2 = terms.find((t) => t.id !== term!.id)!;
+    const cas = await listAssessments(db, { courseId: csai.id, termId: t2.id });
+    assert.deepEqual(cas.map((a) => [a.key, a.state]).sort(), [["A1", "graded"], ["A2", "graded"], ["FINAL", "graded"]]);
+    // The deliberately wrong reference solution failed its hidden tests.
+    const ca2 = await listItems(db, cas.find((a) => a.key === "A2")!.id);
+    assert.deepEqual(ca2.map((i) => i.keyStatus), ["verified", "rejected", "verified"]);
+    const csRoster = await listEnrollments(db, { courseId: csai.id, termId: t2.id });
+    assert.equal(csRoster.length, 3);
+    assert.ok(csRoster.every((e) => e.letterGrade));
+    assert.ok(csRoster.some((e) => Number(e.score) < 100), "buggy submissions fail hidden tests");
+    const tr = await getTranscript(db, { universityId, studentAgentId: csRoster[0]!.studentAgentId });
+    assert.equal(tr.courses.length, 2);
   });
 
   it("paid minds never run unless the switch, cap and remaining budget allow it", { skip: skipDb }, async () => {

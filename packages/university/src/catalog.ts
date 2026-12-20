@@ -18,14 +18,14 @@
 // Verification instruments — what can grade a subject or check a result today
 
 /**
- * lean_proof / sympy_value exist now (VERIFICATION.md). code_tests (run a
- * submission against hidden tests in the sandbox) and reviewed_essay (graded
- * by two independent reviewers against a rubric) are planned: a subject that
- * depends only on planned instruments cannot be approved yet.
+ * lean_proof, sympy_value and code_tests (a Python submission run against
+ * hidden tests in the instrument sandbox) exist now (VERIFICATION.md).
+ * reviewed_essay (graded by two independent reviewers against a rubric) is
+ * planned: a subject that depends only on it cannot be approved yet.
  */
 export const GRADING_INSTRUMENTS = ["lean_proof", "sympy_value", "code_tests", "reviewed_essay"] as const;
 export type GradingInstrument = (typeof GRADING_INSTRUMENTS)[number];
-export const AVAILABLE_INSTRUMENTS: readonly GradingInstrument[] = ["lean_proof", "sympy_value"];
+export const AVAILABLE_INSTRUMENTS: readonly GradingInstrument[] = ["lean_proof", "sympy_value", "code_tests"];
 
 export function isTeachableNow(instruments: readonly GradingInstrument[]): boolean {
   return instruments.some((i) => AVAILABLE_INSTRUMENTS.includes(i));
