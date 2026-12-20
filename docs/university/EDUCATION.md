@@ -111,5 +111,5 @@ tests, which are never shown to students.
 ## Next
 
 Phase 9: public pages for programmes, the course catalogue, course pages and
-transcripts. Phase 10: the thesis pipeline (proposal, supervisor, committee,
-defence).
+transcripts. The master's thesis pipeline (advisor, proposal, committee,
+defence by reproduction) is in [THESIS.md](THESIS.md).

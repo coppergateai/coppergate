@@ -12,6 +12,7 @@ import {
   createPaidLlmGuard,
   createTeachingMindResolver,
   educationTick,
+  thesisTick,
   universityTick,
 } from "@coppergate/research";
 import type { Logger } from "@coppergate/telemetry";
@@ -70,6 +71,14 @@ export async function runUniversityTicks(input: {
       );
       if (edu.actions.length || edu.waiting) {
         input.log.info("education tick", { universityId: u.id, actions: edu.actions, waiting: edu.waiting });
+      }
+      const thesis = await thesisTick(
+        { db: input.db, lean: instruments.lean, python: instruments.python, notebook: instruments.notebook },
+        u.id,
+        { maxActions: 8 },
+      );
+      if (thesis.actions.length || thesis.waiting) {
+        input.log.info("thesis tick", { universityId: u.id, actions: thesis.actions, waiting: thesis.waiting });
       }
     } catch (e) {
       input.log.error("university tick failed", { universityId: u.id, error: (e as Error).message });

@@ -12,7 +12,8 @@
  * Paused or stopped universities are never touched. Agent minds come from each
  * agent's own model config; deterministic agents cost nothing. Paid models run
  * only with LLM_PAID_ENABLED=1 and a human-set monthly cap (see docs/university/LLM.md).
- * Each tick also runs the education engine (courses, exams, grading).
+ * Each tick also runs the education engine (courses, exams, grading) and the
+ * master's thesis engine (advisor, proposal, committee, defence).
  * Before the first tick, each running university's structure is synced
  * (additively) with the institutional catalogue.
  */
@@ -25,6 +26,7 @@ import {
   createPaidLlmGuard,
   createTeachingMindResolver,
   educationTick,
+  thesisTick,
   universityTick,
 } from "../src/index.js";
 
@@ -108,6 +110,17 @@ try {
           console.log(`[${u.name}] education: ${edu.actions.join("; ")}`);
         }
         if (edu.waiting) console.log(`[${u.name}] education waiting: ${edu.waiting}`);
+        const thesis = await thesisTick(
+          { db, lean: instruments.lean, python: instruments.python, notebook: instruments.notebook, log: (msg, meta) => console.warn(msg, meta ?? "") },
+          u.id,
+          { maxActions: maxSteps * 2 },
+        );
+        if (thesis.actions.length) {
+          didWork = true;
+          totalSteps += thesis.actions.length;
+          console.log(`[${u.name}] thesis: ${thesis.actions.join("; ")}`);
+        }
+        if (thesis.waiting) console.log(`[${u.name}] thesis waiting: ${thesis.waiting}`);
       } catch (e) {
         console.error(`[${u.name}] tick failed: ${(e as Error).message}`);
       }

@@ -6,6 +6,7 @@
  *   ADMIN_ACTION=open-department ADMIN_TARGET=computer-science-ai
  *   ADMIN_ACTION=approve-course  ADMIN_TARGET=CSAI.1000
  *   ADMIN_ACTION=open-research-scope ADMIN_TARGET=theory-of-computation,programming-languages
+ *   ADMIN_ACTION=confer-degree   ADMIN_TARGET=<thesis id>
  *   ADMIN_ACTION=status
  *
  * UNIVERSITY_SLUG selects the university by name when several exist
@@ -14,6 +15,8 @@
 import { and, eq } from "drizzle-orm";
 import {
   approveCourse,
+  conferMasterDegree,
+  listTheses,
   closeDb,
   createDb,
   courses,
@@ -56,6 +59,10 @@ try {
     if (!areas.length) throw new Error("ADMIN_TARGET (comma-separated research areas) is required");
     const report = await openResearchScope(db, { universityId: u.id, areas, humanActorId: actor, reason: `Research scope extended by ${actor} via the admin workflow` });
     console.log(JSON.stringify({ action, areas, report }));
+  } else if (action === "confer-degree") {
+    if (!target) throw new Error("ADMIN_TARGET (thesis id) is required");
+    const t = await conferMasterDegree(db, { universityId: u.id, thesisId: target, humanActorId: actor });
+    console.log(JSON.stringify({ action, target, title: t.title, conferredAt: t.conferredAt }));
   } else if (action === "status") {
     const s = await listUniversityStructure(db, u.id);
     const cs = await db.select({ code: courses.code, state: courses.state }).from(courses).where(eq(courses.universityId, u.id));
@@ -66,6 +73,13 @@ try {
           approvedScope: u.approvedScope,
           schools: s.map((f) => ({ key: f.key, name: f.name, operational: f.operational, departments: f.departments.map((d) => `${d.key}${d.operational ? " (open)" : ""}`) })),
           courses: cs,
+          theses: (await listTheses(db, u.id)).map((r) => ({
+            id: r.thesis.id,
+            student: r.studentName,
+            title: r.thesis.title,
+            state: r.thesis.state,
+            degreeConferred: !!r.thesis.conferredAt,
+          })),
         },
         null,
         2,
