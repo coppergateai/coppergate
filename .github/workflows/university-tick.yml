@@ -91,7 +91,7 @@ jobs:
   # UNIVERSITY_TICK_CHAIN=0 to stop the chain (the schedule stays).
   chain:
     needs: tick
-    if: always() && vars.UNIVERSITY_TICK_CHAIN != '0'
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -100,7 +100,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SELF: ${{ github.run_id }}
+          CHAIN: ${{ vars.UNIVERSITY_TICK_CHAIN }}
         run: |
+          if [ "$CHAIN" = "0" ]; then
+            echo "chain disabled by UNIVERSITY_TICK_CHAIN=0"
+            exit 0
+          fi
           sleep 1200
           others=$(gh api "repos/$REPO/actions/workflows/university-tick.yml/runs?per_page=20" \
             --jq "[.workflow_runs[] | select(.id != $SELF and (.status == \"queued\" or .status == \"in_progress\" or .status == \"waiting\" or .status == \"pending\"))] | length")
