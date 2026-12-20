@@ -22,6 +22,7 @@ import {
   type ResearchProjectRow,
 } from "./schema.js";
 import { UniversityError } from "./institution.js";
+import { topUpProjectGrant } from "./grants.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type DbOrTx = Database | Tx;
@@ -330,4 +331,28 @@ export async function countActiveResearch(db: DbOrTx, universityId: string): Pro
       ),
     );
   return rows[0]?.n ?? 0;
+}
+
+/**
+ * Human-only resume of a suspended project (e.g. after raising the budget).
+ * Resets the step attempt counter; the state machine still decides the edge.
+ */
+export async function resumeSuspendedProject(
+  db: Database,
+  input: { projectId: string; humanUserId: string; additionalGrantMicros?: number },
+): Promise<ResearchProjectRow> {
+  const p = await getResearchProject(db, input.projectId);
+  if (!p) throw new UniversityError("research_not_found", "research project not found");
+  if (p.state !== "Suspended" || !p.suspendedFrom || !isResearchState(p.suspendedFrom)) {
+    throw new UniversityError("research_not_suspended", "project is not suspended");
+  }
+  if (input.additionalGrantMicros && input.additionalGrantMicros > 0) {
+    await topUpProjectGrant(db, { projectId: p.id, amountMicros: input.additionalGrantMicros, humanUserId: input.humanUserId });
+  }
+  return transitionResearchProject(db, {
+    projectId: p.id,
+    to: p.suspendedFrom,
+    actor: `human:${input.humanUserId}`,
+    evidence: { resumedBy: input.humanUserId },
+  });
 }

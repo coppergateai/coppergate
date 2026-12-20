@@ -213,3 +213,37 @@ export async function canSpend(db: DbOrTx, grantId: string, amountMicros: number
 export async function listGrants(db: DbOrTx, universityId: string) {
   return db.select().from(researchGrants).where(eq(researchGrants.universityId, universityId));
 }
+
+/** Human-only: raise a project's grant within its parent's free capacity. */
+export async function topUpProjectGrant(
+  db: Database,
+  input: { projectId: string; amountMicros: number; humanUserId: string },
+): Promise<void> {
+  if (!Number.isInteger(input.amountMicros) || input.amountMicros <= 0) {
+    throw new UniversityError("grant_invalid_cap", "amount must be a positive integer (micros)");
+  }
+  await db.transaction(async (tx) => {
+    const [g] = await tx
+      .select()
+      .from(researchGrants)
+      .where(and(eq(researchGrants.projectId, input.projectId), eq(researchGrants.scope, "project")))
+      .for("update");
+    if (!g || !g.parentId) throw new UniversityError("grant_not_found", "project grant not found");
+    const [parent] = await tx.select().from(researchGrants).where(eq(researchGrants.id, g.parentId)).for("update");
+    if (!parent) throw new UniversityError("grant_not_found", "parent grant not found");
+    assertCanAllocate({ ...(await toView(tx, parent)), status: "active" }, input.amountMicros);
+    await tx
+      .update(researchGrants)
+      .set({ capMicros: g.capMicros + input.amountMicros, status: "active", updatedAt: new Date() })
+      .where(eq(researchGrants.id, g.id));
+    await recordInstitutionalDecision(tx, {
+      universityId: g.universityId,
+      actorKind: "human",
+      actorId: input.humanUserId,
+      decision: "grant_topped_up",
+      targetType: "grant",
+      targetId: g.id,
+      meta: { amountMicros: input.amountMicros },
+    });
+  });
+}

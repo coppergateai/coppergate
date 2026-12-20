@@ -322,7 +322,7 @@ export class DeterministicMind implements AcademicMind {
     const item = this.item(ctx.question);
     return this.ok({
       title: `${ctx.title} (rediscovery)`,
-      abstract: `We record a machine-checked proof that ${ctx.candidate.statement} This is a known result; the contribution is a verified, reproducible record produced by the university's research process.`,
+      abstract: `We record a machine-checked proof of the following statement: ${ctx.candidate.statement} This is a known result; the contribution is a verified, reproducible record produced by the university's research process.`,
       relatedWork: item?.related ?? "Known result.",
       methodology: `${ctx.hypothesis ?? ""} ${ctx.candidate.argument} Supporting finite computation in Python; formal proof checked by Lean 4 with axiom audit.`.trim(),
       results: `${ctx.candidate.statement} Evidence: ${ctx.evidence.join("; ")}.`,

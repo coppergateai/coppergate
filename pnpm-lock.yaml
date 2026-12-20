@@ -53,6 +53,9 @@ importers:
       '@coppergate/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
+      '@coppergate/university':
+        specifier: workspace:*
+        version: link:../../packages/university
       '@lottiefiles/dotlottie-react':
         specifier: ^0.20.0
         version: 0.20.0(react@19.3.0)

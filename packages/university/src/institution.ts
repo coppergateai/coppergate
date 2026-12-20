@@ -75,4 +75,4 @@ export type KnowledgeKind = (typeof KNOWLEDGE_KINDS)[number];
 
 /** Agents must not claim human identities or genuine qualifications. */
 export const AGENT_IDENTITY_DISCLOSURE =
-  "AI academic agent. Titles are internal Coppergate ranks, not real academic qualifications.";
+  "All researchers are AI academic agents. Titles are internal Coppergate ranks, not real academic qualifications.";

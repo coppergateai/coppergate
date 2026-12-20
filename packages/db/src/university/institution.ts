@@ -336,3 +336,140 @@ export async function getUniversityCounts(db: DbOrTx, universityId: string) {
   `);
   return row!;
 }
+
+/** Resolve a university by its workspace slug (public URL key). */
+export async function getUniversityBySlug(
+  db: DbOrTx,
+  slug: string,
+): Promise<{ university: University; workspaceId: string; workspaceName: string; slug: string } | null> {
+  const rows = await db.execute<{ id: string; workspace_id: string; name: string; slug: string }>(sql`
+    select u.id, u.workspace_id, w.name, w.slug
+      from universities u join workspaces w on w.id = u.workspace_id
+     where w.slug = ${slug} and w.status = 'active'
+     limit 1
+  `);
+  const r = rows[0];
+  if (!r) return null;
+  const university = await getUniversity(db, r.id);
+  return university ? { university, workspaceId: r.workspace_id, workspaceName: r.name, slug: r.slug } : null;
+}
+
+export function isUniversityPublic(u: University): boolean {
+  return (u.policies as Record<string, unknown>).publicObservatory === true;
+}
+
+/**
+ * Human-only institutional settings. Making the university public is an
+ * external communication decision and is logged as such.
+ */
+export async function updateUniversityPolicies(
+  db: Database,
+  input: {
+    universityId: string;
+    humanUserId: string;
+    publicObservatory?: boolean;
+    minIndependentAccepts?: number;
+    limits?: Partial<Record<string, number>>;
+  },
+): Promise<University> {
+  return db.transaction(async (tx) => {
+    const [u] = await tx.select().from(universities).where(eq(universities.id, input.universityId)).for("update");
+    if (!u) throw new UniversityError("university_not_found", "university not found");
+    const policies = { ...(u.policies as Record<string, unknown>) };
+    if (input.publicObservatory !== undefined) policies.publicObservatory = input.publicObservatory;
+    if (input.minIndependentAccepts !== undefined) {
+      if (!Number.isInteger(input.minIndependentAccepts) || input.minIndependentAccepts < 1 || input.minIndependentAccepts > 3) {
+        throw new UniversityError("university_invalid_policy", "minIndependentAccepts must be 1–3");
+      }
+      policies.minIndependentAccepts = input.minIndependentAccepts;
+    }
+    const limits = { ...(u.limits as Record<string, number>) };
+    for (const [k, v] of Object.entries(input.limits ?? {})) {
+      if (!(k in DEFAULT_RESEARCH_LIMITS)) throw new UniversityError("university_invalid_limit", `unknown limit ${k}`);
+      if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 100) {
+        throw new UniversityError("university_invalid_limit", `${k} must be an integer 1–100`);
+      }
+      limits[k] = v;
+    }
+    const [updated] = await tx
+      .update(universities)
+      .set({ policies, limits, updatedAt: new Date() })
+      .where(eq(universities.id, u.id))
+      .returning();
+    await recordInstitutionalDecision(tx, {
+      universityId: u.id,
+      actorKind: "human",
+      actorId: input.humanUserId,
+      decision: input.publicObservatory !== undefined ? "external_visibility_changed" : "policies_changed",
+      targetType: "university",
+      targetId: u.id,
+      meta: { publicObservatory: input.publicObservatory, minIndependentAccepts: input.minIndependentAccepts, limits: input.limits },
+    });
+    return updated!;
+  });
+}
+
+/** Human-only: change the university-wide spending limit (and faculty grant). */
+export async function setUniversityBudget(
+  db: Database,
+  input: { universityId: string; humanUserId: string; capMicros: number },
+): Promise<void> {
+  if (!Number.isInteger(input.capMicros) || input.capMicros <= 0) {
+    throw new UniversityError("university_invalid_budget", "budget must be a positive integer (micros)");
+  }
+  await db.transaction(async (tx) => {
+    const [root] = await tx
+      .select()
+      .from(researchGrants)
+      .where(and(eq(researchGrants.universityId, input.universityId), eq(researchGrants.scope, "university")))
+      .for("update");
+    if (!root) throw new UniversityError("grant_not_found", "university grant missing");
+    const [{ allocated }] = (await tx.execute<{ allocated: string }>(sql`
+      select coalesce(sum(cap_micros), 0)::text as allocated from research_grants where parent_id = ${root.id} and scope <> 'faculty'
+    `)) as unknown as [{ allocated: string }];
+    if (input.capMicros < root.spentMicros + Number(allocated)) {
+      throw new UniversityError("university_budget_below_commitments", "budget is below spent + committed grants");
+    }
+    await tx
+      .update(researchGrants)
+      .set({ capMicros: input.capMicros, status: input.capMicros > root.spentMicros ? "active" : "exhausted", updatedAt: new Date() })
+      .where(eq(researchGrants.id, root.id));
+    // The single operational faculty receives the whole budget in the MVP.
+    await tx
+      .update(researchGrants)
+      .set({ capMicros: input.capMicros, status: "active", updatedAt: new Date() })
+      .where(and(eq(researchGrants.parentId, root.id), eq(researchGrants.scope, "faculty")));
+    await recordInstitutionalDecision(tx, {
+      universityId: input.universityId,
+      actorKind: "human",
+      actorId: input.humanUserId,
+      decision: "global_spend_limit_changed",
+      targetType: "grant",
+      targetId: root.id,
+      meta: { from: root.capMicros, to: input.capMicros },
+    });
+  });
+}
+
+export async function listInstitutionalDecisions(db: DbOrTx, universityId: string, limit = 100) {
+  return db
+    .select()
+    .from(institutionalDecisions)
+    .where(eq(institutionalDecisions.universityId, universityId))
+    .orderBy(sql`${institutionalDecisions.createdAt} desc`)
+    .limit(limit);
+}
+
+export async function listUniversityStructure(db: DbOrTx, universityId: string) {
+  const [facs, depts, groups] = await Promise.all([
+    db.select().from(faculties).where(eq(faculties.universityId, universityId)),
+    db.select().from(departments).where(eq(departments.universityId, universityId)),
+    db.select().from(researchGroups).where(eq(researchGroups.universityId, universityId)),
+  ]);
+  return facs.map((f) => ({
+    ...f,
+    departments: depts
+      .filter((d) => d.facultyId === f.id)
+      .map((d) => ({ ...d, groups: groups.filter((g) => g.departmentId === d.id) })),
+  }));
+}

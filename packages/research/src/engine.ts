@@ -137,7 +137,7 @@ function draftOf(c: ResearchCandidateRow): CandidateDraft {
   return {
     kind: c.kind as CandidateDraft["kind"],
     statement: c.statement,
-    argument: c.argument,
+    argument: stripTheorems(c.argument),
     leanSource: c.leanSource,
     pythonSource: c.pythonSource,
     theorems: [],
@@ -148,6 +148,10 @@ function draftOf(c: ResearchCandidateRow): CandidateDraft {
 const THEOREMS_TAG = "\n\n[theorems] ";
 function withTheorems(argument: string, theorems: string[] | undefined): string {
   return theorems?.length ? `${argument}${THEOREMS_TAG}${theorems.join(" ")}` : argument;
+}
+function stripTheorems(argument: string): string {
+  const i = argument.lastIndexOf(THEOREMS_TAG);
+  return i < 0 ? argument : argument.slice(0, i);
 }
 export function theoremsOf(c: ResearchCandidateRow): string[] {
   const i = c.argument.lastIndexOf(THEOREMS_TAG);
