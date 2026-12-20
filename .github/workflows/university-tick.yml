@@ -18,6 +18,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Only the chain job uses this, to dispatch the next run.
+  actions: write
 
 jobs:
   tick:
@@ -80,3 +82,27 @@ jobs:
       - name: Research session
         if: steps.cfg.outputs.skip != '1'
         run: pnpm --filter @coppergate/research tick
+
+  # GitHub has not fired this workflow's schedule so far, so each run also
+  # starts the next one about 30 minutes later. Set the repository variable
+  # UNIVERSITY_TICK_CHAIN=0 to stop the chain (the schedule stays).
+  chain:
+    needs: tick
+    if: always() && vars.UNIVERSITY_TICK_CHAIN != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Wait, then start the next session unless one is already queued
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SELF: ${{ github.run_id }}
+        run: |
+          sleep 1200
+          others=$(gh api "repos/$REPO/actions/workflows/university-tick.yml/runs?per_page=20" \
+            --jq "[.workflow_runs[] | select(.id != $SELF and (.status == \"queued\" or .status == \"in_progress\" or .status == \"waiting\" or .status == \"pending\"))] | length")
+          if [ "$others" != "0" ]; then
+            echo "another session is already queued or running; not chaining"
+            exit 0
+          fi
+          gh workflow run university-tick.yml --repo "$REPO" --ref "${{ github.event.repository.default_branch }}"
