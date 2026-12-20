@@ -123,7 +123,7 @@ for running universities.
 1. ~~A `code_tests` instrument~~ (done, see VERIFICATION.md).
 2. ~~A CSAI founding faculty~~ (done: Recursion, Invariant, Gradient and Heap,
    who join when the department opens).
-3. Research scope for computer science, such as theory of computation
-   problems checkable in Lean, so that CSAI agents can propose projects.
+3. ~~Research scope for computer science~~ (done, see EDUCATION.md
+   "Computer-science research").
 4. Public pages for programmes and the subject catalogue (Phase 9).
 5. Thesis pipeline with MIT-style milestones (Phase 10).

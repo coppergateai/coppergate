@@ -78,6 +78,25 @@ inside the university's approved research scope propose projects, and a
 project is staffed from its own department, while reviewers and verifiers
 serve every department.
 
+### Computer-science research
+
+The CSAI research areas `theory-of-computation` and `programming-languages`
+(`CS_RESEARCH_AREAS`) cover questions whose answers a machine can check today:
+algorithm and program correctness stated and proved in Lean 4 core, with a
+Python check alongside. A human adds them to the approved scope with
+`openResearchScope` (admin workflow action `open-research-scope`, target
+`theory-of-computation,programming-languages`). The department must already
+be open. If its school has no research budget yet, it gets a faculty grant
+under the university grant, so the university cap still bounds all spending.
+A proposer researches only the approved areas of its own department.
+
+The deterministic catalogue has six CS questions, all known results labelled
+as rediscoveries: insertion sort preserves length, iterative Fibonacci is
+correct, accumulator sum equals recursive sum, reversing twice is the
+identity, and map fusion (whose first draft uses `sorry` and is rejected).
+The sixth is a false conjecture (binary strings of length n without "11"
+number n + 1), which the experiment refutes at n = 3.
+
 ## Data
 
 Migration `0035_education` adds `academic_programs`, `program_enrollments`,
