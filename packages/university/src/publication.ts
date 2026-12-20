@@ -102,6 +102,8 @@ export function noveltyLabel(novelty: NoveltyAssessment): string | null {
       return "Variant of a known result";
     case "possibly_novel":
       return "Possibly novel (not independently confirmed)";
+    case "unassessed":
+      return "Novelty not assessed";
     default:
       return null;
   }
