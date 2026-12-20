@@ -9,6 +9,7 @@ import {
   MVP_RESEARCH_AREAS,
   UNIVERSITY_NAME,
   UNIVERSITY_TAGLINE,
+  validateCatalog,
   type AcademicRole,
   type UniversityState,
 } from "@coppergate/university";
@@ -63,6 +64,9 @@ export async function recordInstitutionalDecision(
     meta: input.meta ?? {},
   });
 }
+
+/** Research group the six MVP agents belong to. */
+const MVP_GROUP_KEY = "discrete-structures";
 
 /** The six MVP academic agents (spec §14). Names are codenames, not people. */
 export const MVP_AGENT_SEED: readonly {
@@ -137,6 +141,7 @@ export async function foundUniversity(
 
     let mathFacultyId = "";
     let mathDeptId = "";
+    let groupId = "";
     for (const f of FACULTY_CATALOG) {
       const facultyId = crypto.randomUUID();
       await tx.insert(faculties).values({
@@ -160,18 +165,22 @@ export async function foundUniversity(
           mathFacultyId = facultyId;
           mathDeptId = deptId;
         }
+        for (const g of d.groups) {
+          const id = crypto.randomUUID();
+          await tx.insert(researchGroups).values({
+            id,
+            universityId,
+            departmentId: deptId,
+            key: g.key,
+            name: g.name,
+            // The MVP group's focus is the approved scope itself.
+            focus: g.key === MVP_GROUP_KEY ? scope.join(", ") : g.focus,
+          });
+          if (g.key === MVP_GROUP_KEY && deptId === mathDeptId) groupId = id;
+        }
       }
     }
-
-    const groupId = crypto.randomUUID();
-    await tx.insert(researchGroups).values({
-      id: groupId,
-      universityId,
-      departmentId: mathDeptId,
-      key: "discrete-structures",
-      name: "Discrete Structures Group",
-      focus: scope.join(", "),
-    });
+    if (!groupId) throw new UniversityError("university_catalog_invalid", "catalogue has no MVP research group");
 
     const agentIds = new Map<string, string>();
     for (const a of MVP_AGENT_SEED) {
@@ -472,4 +481,104 @@ export async function listUniversityStructure(db: DbOrTx, universityId: string) 
       .filter((d) => d.facultyId === f.id)
       .map((d) => ({ ...d, groups: groups.filter((g) => g.departmentId === d.id) })),
   }));
+}
+
+export type CatalogSyncReport = {
+  schoolsAdded: string[];
+  schoolsRenamed: string[];
+  departmentsAdded: string[];
+  departmentsRenamed: string[];
+  groupsAdded: string[];
+  /** Schools in the database that the catalogue retired or never listed. Never deleted. */
+  unlisted: string[];
+};
+
+/**
+ * Bring an existing university's schools, departments and research groups in
+ * line with FACULTY_CATALOG. Additive only: inserts what is missing and
+ * updates display names; never deletes a row, never changes `operational`
+ * (opening a unit is a human decision), never touches agents or projects.
+ * Idempotent; records one institutional decision when anything changed.
+ */
+export async function syncInstitutionCatalog(
+  db: Database,
+  input: { universityId: string; actorId?: string },
+): Promise<CatalogSyncReport> {
+  const errors = validateCatalog();
+  if (errors.length) throw new UniversityError("university_catalog_invalid", errors.join("; "));
+  const report: CatalogSyncReport = {
+    schoolsAdded: [],
+    schoolsRenamed: [],
+    departmentsAdded: [],
+    departmentsRenamed: [],
+    groupsAdded: [],
+    unlisted: [],
+  };
+  return db.transaction(async (tx) => {
+    const universityId = input.universityId;
+    const facs = await tx.select().from(faculties).where(eq(faculties.universityId, universityId));
+    const depts = await tx.select().from(departments).where(eq(departments.universityId, universityId));
+    const groups = await tx.select().from(researchGroups).where(eq(researchGroups.universityId, universityId));
+
+    for (const f of FACULTY_CATALOG) {
+      let fac = facs.find((x) => x.key === f.key);
+      if (!fac) {
+        const id = crypto.randomUUID();
+        await tx.insert(faculties).values({ id, universityId, key: f.key, name: f.name, operational: false });
+        fac = { id, universityId, key: f.key, name: f.name, operational: false, createdAt: new Date() };
+        report.schoolsAdded.push(f.key);
+      } else if (fac.name !== f.name) {
+        await tx.update(faculties).set({ name: f.name }).where(eq(faculties.id, fac.id));
+        report.schoolsRenamed.push(f.key);
+      }
+      for (const d of f.departments) {
+        let dept = depts.find((x) => x.facultyId === fac.id && x.key === d.key);
+        if (!dept) {
+          const id = crypto.randomUUID();
+          await tx
+            .insert(departments)
+            .values({ id, universityId, facultyId: fac.id, key: d.key, name: d.name, operational: false });
+          dept = { id, universityId, facultyId: fac.id, key: d.key, name: d.name, operational: false, createdAt: new Date() };
+          report.departmentsAdded.push(d.key);
+        } else if (dept.name !== d.name) {
+          await tx.update(departments).set({ name: d.name }).where(eq(departments.id, dept.id));
+          report.departmentsRenamed.push(d.key);
+        }
+        for (const g of d.groups) {
+          if (groups.some((x) => x.departmentId === dept.id && x.key === g.key)) continue;
+          await tx.insert(researchGroups).values({
+            id: crypto.randomUUID(),
+            universityId,
+            departmentId: dept.id,
+            key: g.key,
+            name: g.name,
+            focus: g.focus,
+          });
+          report.groupsAdded.push(`${d.key}/${g.key}`);
+        }
+      }
+    }
+    const listed = new Set(FACULTY_CATALOG.map((f) => f.key));
+    report.unlisted = facs.filter((f) => !listed.has(f.key)).map((f) => f.key);
+
+    const changed =
+      report.schoolsAdded.length +
+      report.schoolsRenamed.length +
+      report.departmentsAdded.length +
+      report.departmentsRenamed.length +
+      report.groupsAdded.length;
+    if (changed) {
+      await recordInstitutionalDecision(tx, {
+        universityId,
+        actorKind: "system",
+        actorId: input.actorId ?? "catalog-sync",
+        decision: "catalog_synced",
+        targetType: "university",
+        targetId: universityId,
+        rationale: "Institutional structure aligned with the catalogue (additive; nothing removed or opened)",
+        meta: { ...report },
+      });
+    }
+    return report;
+  });
 }

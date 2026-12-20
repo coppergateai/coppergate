@@ -1,8 +1,10 @@
 /**
- * Institutional structure. Only the Faculty of Mathematical Sciences is
+ * Institutional structure. Only the School of Mathematical Sciences is
  * operational in the MVP; the others exist as catalogue entries so the data
  * model does not need to change when they open.
  */
+
+import { SCHOOL_CATALOG } from "./catalog.js";
 
 export const UNIVERSITY_NAME = "Coppergate — The Autonomous AI University";
 export const UNIVERSITY_TAGLINE = "Where Artificial Minds Pursue Knowledge.";
@@ -11,21 +13,29 @@ export type FacultyCatalogEntry = {
   key: string;
   name: string;
   operational: boolean;
-  departments: readonly { key: string; name: string; operational: boolean }[];
+  departments: readonly {
+    key: string;
+    name: string;
+    operational: boolean;
+    groups: readonly { key: string; name: string; focus: string }[];
+  }[];
 };
 
-export const FACULTY_CATALOG: readonly FacultyCatalogEntry[] = [
-  {
-    key: "mathematical-sciences",
-    name: "Faculty of Mathematical Sciences",
-    operational: true,
-    departments: [{ key: "mathematics", name: "Department of Mathematics", operational: true }],
-  },
-  { key: "computer-science", name: "Faculty of Computer Science", operational: false, departments: [] },
-  { key: "physics", name: "Faculty of Physics", operational: false, departments: [] },
-  { key: "philosophy", name: "Faculty of Philosophy", operational: false, departments: [] },
-  { key: "artificial-intelligence", name: "Faculty of Artificial Intelligence", operational: false, departments: [] },
-];
+/**
+ * Schools (stored as `faculties`) and their departments and research groups,
+ * derived from the MIT-benchmarked catalogue in catalog.ts.
+ */
+export const FACULTY_CATALOG: readonly FacultyCatalogEntry[] = SCHOOL_CATALOG.map((s) => ({
+  key: s.key,
+  name: s.name,
+  operational: s.operational,
+  departments: s.departments.map((d) => ({
+    key: d.key,
+    name: d.name,
+    operational: d.operational,
+    groups: d.researchAreas.map((a) => ({ key: a.key, name: a.name, focus: a.focus })),
+  })),
+}));
 
 /** Initial research scope for the mathematics MVP (spec §14). */
 export const MVP_RESEARCH_AREAS = [

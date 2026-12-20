@@ -29,7 +29,7 @@ import {
 } from "@coppergate/db";
 import { LeanInstrument, LocalInstrumentExecutor, PythonInstrument } from "@coppergate/instruments";
 import type { LlmProvider } from "@coppergate/llm";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { educationTick, type EducationDeps } from "./education-engine.js";
 import { createPaidLlmGuard, LlmBudgetError } from "./paid-llm.js";
 import { DeterministicTeachingMind, LlmTeachingMind } from "./teaching-mind.js";
@@ -134,7 +134,10 @@ describe("education engine", () => {
     await on.check(universityId, 50_000);
 
     // Paid spend this month counts against the cap.
-    const [dept] = await db.select().from(departments).where(eq(departments.universityId, universityId));
+    const [dept] = await db
+      .select()
+      .from(departments)
+      .where(and(eq(departments.universityId, universityId), eq(departments.key, "mathematics")));
     const fg = await getFacultyGrant(db, universityId, dept!.facultyId);
     await recordGrantSpend(db, { universityId, grantId: fg!.id, costMicros: 60_000, kind: "llm_tokens", idempotencyKey: "t1", meta: { paid: true } });
     await recordGrantSpend(db, { universityId, grantId: fg!.id, costMicros: 999, kind: "llm_tokens", idempotencyKey: "t2", meta: { paid: false } });
