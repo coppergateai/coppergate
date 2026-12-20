@@ -12,7 +12,7 @@ Vision: [`VISION.md`](./VISION.md).
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Repository audit and migration plan | Implemented (this document) |
-| 1 | Academic domain model and persistence | Planned |
+| 1 | Academic domain model and persistence | Implemented |
 | 2 | Persistent academic agents and institutional memory | Planned |
 | 3 | Autonomous research lifecycle | Planned |
 | 4 | Scientific verification (Lean 4, Python) and peer review | Planned |
@@ -167,6 +167,14 @@ notes, and a check that existing delivery tests still pass.
 - Reproducible end-to-end math scenario in CI (deterministic mocks + real Lean when available).
 - All MVP acceptance criteria (spec §15) checked and recorded here.
 - Docs: `GOVERNANCE.md`, `MVP.md`, README update.
+
+### Phase 1 result (2026-12-20)
+
+- `packages/university` — pure rules, 26 unit tests.
+- Migration `0034_university` (21 tables, additive) + down; migrate down/up verified.
+- `packages/db/src/university` — founding (6 MVP agents, faculty catalogue, grants), operating state with emergency stop, guarded transitions, duplicate detection, lease claim with restart recovery, hierarchical idempotent grant spend. 7 DB tests.
+- `migrate-down.ts` now also rolls back 0032/0033 (previously missing).
+- Existing suites: `@coppergate/db` 378/381 locally; the 3 failures are pre-existing DNS-dependent SSRF tests.
 
 ## 4. Safety rails for this transformation
 

@@ -1076,3 +1076,4 @@ export {
   type SameHeadHealDecision,
   type SameHeadHealReason,
 } from "./same-head-heal.js";
+export * from "./university/index.js";

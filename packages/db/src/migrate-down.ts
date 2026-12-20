@@ -15,6 +15,9 @@ if (!url) {
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "drizzle");
 const downs = [
+  "0034_university.down.sql",
+  "0033_llm_tokens_idempotency.down.sql",
+  "0032_agent_run_skills.down.sql",
   "0031_workspace_tools.down.sql",
   "0030_payoff_alpha_default.down.sql",
   "0029_signed_states.down.sql",
