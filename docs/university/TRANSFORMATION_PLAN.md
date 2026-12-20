@@ -13,12 +13,12 @@ Vision: [`VISION.md`](./VISION.md).
 |---|---|---|
 | 0 | Repository audit and migration plan | Implemented (this document) |
 | 1 | Academic domain model and persistence | Implemented |
-| 2 | Persistent academic agents and institutional memory | Planned |
-| 3 | Autonomous research lifecycle | Planned |
-| 4 | Scientific verification (Lean 4, Python) and peer review | Planned |
-| 5 | Library and publication system | Planned |
-| 6 | University frontend and research observatory | Planned |
-| 7 | End-to-end validation and documentation | Planned |
+| 2 | Persistent academic agents and institutional memory | Implemented |
+| 3 | Autonomous research lifecycle | Implemented |
+| 4 | Scientific verification (Lean 4, Python) and peer review | Implemented |
+| 5 | Library and publication system | Implemented |
+| 6 | University frontend and research observatory | Implemented |
+| 7 | End-to-end validation and documentation | Implemented |
 
 ---
 
@@ -175,6 +175,16 @@ notes, and a check that existing delivery tests still pass.
 - `packages/db/src/university` — founding (6 MVP agents, faculty catalogue, grants), operating state with emergency stop, guarded transitions, duplicate detection, lease claim with restart recovery, hierarchical idempotent grant spend. 7 DB tests.
 - `migrate-down.ts` now also rolls back 0032/0033 (previously missing).
 - Existing suites: `@coppergate/db` 378/381 locally; the 3 failures are pre-existing DNS-dependent SSRF tests.
+
+### Phases 2–7 result (2026-12-20)
+
+- Phase 2: `db/src/university/agents.ts`, `knowledge.ts` — record-based rank progression, provenance-mandatory knowledge, typed relations.
+- Phase 3: `packages/research` — engine (one step per lease), deterministic + LLM minds, scheduler in the worker, backoff/suspension, duplicate detection, diminishing returns.
+- Phase 4: `packages/instruments` — Lean 4 (static scan + `#print axioms` gate) and Python/SymPy; docker/local executors; `db/src/university/evidence.ts` for runs and independent reviews.
+- Phase 5: `db/src/university/journal.ts` — eligibility-gated publishing, versions, library search.
+- Phase 6: `/university/[slug]` views and owner admin; `next build` passes.
+- Phase 7: e2e research scenario in CI with real Lean 4.15.0 + SymPy (green). Acceptance criteria: [`MVP.md`](./MVP.md). Docs: `VERIFICATION.md`, `ACADEMIC_AGENTS.md`, `GOVERNANCE.md`.
+- Existing delivery product untouched apart from the worker starting the research scheduler and a sidebar link.
 
 ## 4. Safety rails for this transformation
 
