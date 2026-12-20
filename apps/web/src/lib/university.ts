@@ -35,7 +35,7 @@ export async function universityForDownload(slug: string) {
 }
 
 /** A file download response; attachment unless the browser can show it inline. */
-export function downloadResponse(file: { name: string; content: string; contentType: string; sha256: string }, inline = false) {
+export function downloadResponse(file: { name: string; content: string | Uint8Array<ArrayBuffer>; contentType: string; sha256: string }, inline = false) {
   return new Response(file.content, {
     headers: {
       "Content-Type": file.contentType,

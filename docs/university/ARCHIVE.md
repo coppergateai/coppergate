@@ -39,12 +39,45 @@ Python process, like *Runtime → Run all*.
   (the failing cell is named), other exceptions → error (retried).
 - Refused before execution, because they are not reproducible: `!shell`
   lines (`!pip install …`), IPython magics (`%time`), `google.colab` (Drive
-  mounts, uploads). Every cell also passes the Python import allowlist.
+  mounts, uploads). `%matplotlib inline` is accepted as a no-op. Every cell
+  also passes the notebook import allowlist (see *Data stack* below).
 - Outputs stored in an uploaded notebook are dropped; only this run's
   outputs count.
 - Artifacts: input `<name>.ipynb`, output `<name>.executed.ipynb` with real
-  outputs (stream, `execute_result`, error), and `stdout.txt`. The
-  reproducibility record holds a sha256 per cell.
+  outputs (stream, `execute_result` with HTML for DataFrames, inline figures,
+  error), `stdout.txt`, and one `figure-cell<N>-<k>.png` per figure. The
+  reproducibility record holds a sha256 per cell and per figure.
+
+### Data stack: numpy, pandas, matplotlib
+
+Notebook experiments may import `numpy`, `pandas` and `matplotlib` besides
+the script allowlist (math, itertools, fractions, collections, statistics,
+json, random, sympy, …). Plain script experiments keep the small allowlist.
+
+- **Pinned versions.** `packages/instruments/requirements.txt` pins sympy,
+  numpy, pandas and matplotlib; CI, the research tick workflow and
+  `Dockerfile.instruments` install from it, and a test keeps it equal to
+  `NOTEBOOK_PACKAGES` in `python.ts`.
+- **Recorded versions.** Every run's reproducibility metadata holds
+  `packages` (what the sandbox actually had, Python included),
+  `pinnedPackages`, and `packageMismatch` when they differ (recorded, not
+  fatal). The tool version reads like
+  `3.12.8 sympy-1.14.0 numpy-2.5.5 pandas-3.1.2 matplotlib-3.11.2 nbformat-4`.
+- **Determinism.** `random` and numpy's global generator are seeded with 0
+  (`seed` in the metadata), `PYTHONHASHSEED=0`, memory addresses in reprs are
+  masked, and PNGs carry no timestamp, so a rerun gives the same hashes.
+- **Figures.** matplotlib runs headless (Agg). After each cell every open
+  figure is saved as a PNG (dpi 100), embedded in the executed notebook the
+  way Colab shows it, archived as its own artifact (served inline) and closed.
+  At most 12 figures of up to 400 KB each per notebook; extra ones are
+  counted in `figuresDropped`. If the executed notebook would exceed 2 MB,
+  its figures are replaced by a pointer to the PNG artifacts.
+- **No file or network doors.** Data goes in the notebook. `pd.read_*`,
+  `np.load`/`save`/`loadtxt`/`fromfile`, `DataFrame.to_csv(path)` and other
+  writers with a path, `savefig`, `ctypes`/`ctypeslib`/`f2py` and `pd.eval`
+  are refused before execution. `df.to_csv()` / `to_string()` / `to_markdown()`
+  without a path are fine. This scan keeps experiments self-contained; the
+  sandbox (`--network=none`, read-only root) is the security boundary.
 
 The research engine uses it for every Python experiment
 (`NOTEBOOK_EXPERIMENTS=off` falls back to plain scripts). Existing scripts
@@ -72,7 +105,7 @@ status. External references use arXiv BibTeX; library records become
 everything the university produced, content-addressed by sha256:
 
 - every verification run with its status — **failed and rejected runs too** —
-  and its input/output artifacts and logs, each downloadable at
+  and its input/output artifacts (figures included) and logs, each downloadable at
   `/university/<slug>/archive/<runId>/<file>`;
 - every Python experiment also as `experiment-<id>.ipynb`, ready to open in
   Google Colab (File → Upload notebook) with the research question and run
@@ -87,8 +120,7 @@ observatory is public.
 
 ## Not done yet
 
-- Third-party packages (numpy, pandas, matplotlib) are not in the instrument
-  allowlist or image; plots are therefore not produced yet.
+- Other packages (scipy, scikit-learn, torch …) are not installed.
 - Uploading a human-authored Colab notebook as a research experiment from
   the web UI.
 - PDF compilation of the LaTeX paper (download the `.tex` and `.bib`).
