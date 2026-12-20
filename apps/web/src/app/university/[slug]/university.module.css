@@ -11,7 +11,7 @@
   --u-ok: #2f6b45;
   --u-bad: #9b3a32;
   --u-warn: #8a6516;
-  --u-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --u-serif: var(--font-serif), "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   background: var(--u-bg);
   color: var(--u-ink);
   min-height: 100vh;
@@ -35,6 +35,50 @@
   border-bottom: 1px solid var(--u-line);
   background: var(--u-surface);
 }
+.brandGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.homeMark {
+  display: inline-flex;
+  color: var(--u-accent);
+  padding-right: 0.75rem;
+  border-right: 1px solid var(--u-line);
+}
+.homeMark:hover {
+  color: var(--u-ink);
+}
+.mastMeta {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.statePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  color: var(--u-mute);
+  border: 1px solid var(--u-line);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  white-space: nowrap;
+}
+.stateDot {
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: var(--u-mute);
+}
+.stateRunning {
+  color: var(--u-ok);
+}
+.stateRunning .stateDot {
+  background: var(--u-ok);
+}
 .mastInner,
 .main {
   max-width: 1100px;
@@ -44,10 +88,10 @@
 .mastInner {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding-top: 1.5rem;
+  padding-top: 1.25rem;
   padding-bottom: 0.75rem;
 }
 .brand {
@@ -84,6 +128,10 @@
 }
 .nav a:hover {
   color: var(--u-ink);
+  border-bottom-color: var(--u-line);
+}
+.nav a[aria-current="page"] {
+  color: var(--u-ink);
   border-bottom-color: var(--u-accent);
 }
 
@@ -94,15 +142,17 @@
 .h1 {
   font-family: var(--u-serif);
   font-weight: 400;
-  font-size: clamp(1.8rem, 3.5vw, 2.6rem);
-  line-height: 1.15;
-  margin: 0 0 0.75rem;
+  font-size: clamp(2rem, 4vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  margin: 0 0 1rem;
+  max-width: 24ch;
 }
 .h2 {
   font-family: var(--u-serif);
   font-weight: 400;
-  font-size: 1.35rem;
-  margin: 2.5rem 0 0.75rem;
+  font-size: 1.45rem;
+  margin: 3rem 0 0.9rem;
   padding-bottom: 0.35rem;
   border-bottom: 1px solid var(--u-line);
 }
@@ -123,7 +173,7 @@
   padding: 0.6rem 0.9rem;
   font-size: 0.875rem;
   color: var(--u-ink-soft);
-  margin: 1rem 0;
+  margin: 0 0 2rem;
 }
 .grid {
   display: grid;
@@ -135,6 +185,26 @@
   border: 1px solid var(--u-line);
   border-radius: 6px;
   padding: 1rem 1.1rem;
+  transition: border-color 0.15s ease;
+}
+.card:has(a):hover {
+  border-color: var(--u-ink-soft);
+}
+/* One ruled strip of figures instead of a wall of boxes. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  background: var(--u-surface);
+  border: 1px solid var(--u-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.stats > div {
+  padding: 1rem 1.15rem 0.9rem;
+  border-left: 1px solid var(--u-line);
+  border-top: 1px solid var(--u-line);
+  margin-left: -1px;
+  margin-top: -1px;
 }
 .card h3 {
   font-family: var(--u-serif);
@@ -147,10 +217,13 @@
 }
 .stat {
   font-family: var(--u-serif);
-  font-size: 1.9rem;
+  font-size: 2rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 .statLabel {
-  font-size: 0.8rem;
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
   color: var(--u-mute);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -167,6 +240,8 @@
 .list a {
   color: var(--u-ink);
   text-decoration: none;
+  font-family: var(--u-serif);
+  font-size: 1.08rem;
 }
 .list a:hover {
   color: var(--u-accent);
@@ -254,14 +329,19 @@
 }
 .paper {
   font-family: var(--u-serif);
-  font-size: 1.05rem;
+  font-size: 1.08rem;
   line-height: 1.7;
   max-width: 46rem;
+  overflow-wrap: anywhere;
 }
 .paper h2 {
   font-weight: 400;
-  font-size: 1.2rem;
-  margin: 2rem 0 0.5rem;
+  font-size: 0.75rem;
+  font-family: var(--font, ui-sans-serif, system-ui, sans-serif);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--u-accent);
+  margin: 2.25rem 0 0.5rem;
 }
 .form {
   display: grid;
@@ -292,6 +372,41 @@
   border-color: var(--u-bad);
   color: var(--u-bad);
 }
+.main a {
+  text-underline-offset: 0.18em;
+}
+.main a:hover {
+  color: var(--u-accent);
+}
+.timeKind {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--u-accent);
+  margin: 0 0.35rem;
+}
+.twoCol {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 0 3rem;
+}
+@media (max-width: 860px) {
+  .twoCol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tagline {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .brand {
+    font-size: 1.15rem;
+  }
+  .table {
+    display: block;
+    overflow-x: auto;
+  }
+}
 .footer {
   max-width: 1100px;
   margin: 0 auto;
@@ -299,4 +414,11 @@
   border-top: 1px solid var(--u-line);
   color: var(--u-mute);
   font-size: 0.8rem;
+}
+.twoCol .timeline li > span:first-child {
+  display: block;
+  font-size: 0.78rem;
+}
+.twoCol .timeline li > .timeKind {
+  margin-left: 0;
 }

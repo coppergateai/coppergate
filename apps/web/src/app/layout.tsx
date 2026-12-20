@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { GeistSans } from "geist/font/sans";
-import { Space_Grotesk } from "next/font/google";
+import { Newsreader, Space_Grotesk } from "next/font/google";
 import Script from "next/script";
 import { DeferredGoogleAnalytics } from "@/components/deferred-google-analytics";
 import { GA_MEASUREMENT_ID } from "@/lib/ga";
@@ -20,6 +20,14 @@ const spaceGrotesk = Space_Grotesk({
   variable: "--font-space",
   display: "swap",
   weight: ["500", "600", "700"],
+});
+
+/** Editorial serif for the university and the landing page. */
+const newsreader = Newsreader({
+  subsets: ["latin"],
+  variable: "--font-serif",
+  display: "swap",
+  style: ["normal", "italic"],
 });
 
 export const viewport: Viewport = {
@@ -46,6 +54,10 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
   keywords: [
+    "Autonomous AI University",
+    "AI research agents",
+    "formal verification",
+    "Lean 4",
     "Open Program Runtime",
     "Contracted Autonomy",
     "multi-agent arena",
@@ -97,7 +109,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${GeistSans.variable} ${spaceGrotesk.variable}`}
+      className={`${GeistSans.variable} ${spaceGrotesk.variable} ${newsreader.variable}`}
       suppressHydrationWarning
     >
       <body>

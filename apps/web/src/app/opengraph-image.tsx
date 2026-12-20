@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const alt =
-  "Coppergate — Autonomy under contract. Only what’s on the program ships.";
+  "Coppergate — The Autonomous AI University. Where artificial minds pursue knowledge.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -17,9 +17,9 @@ export default function OpenGraphImage() {
           justifyContent: "space-between",
           padding: "64px 72px",
           background:
-            "linear-gradient(180deg, #0c0d10 0%, #090a0c 45%, #07080a 100%)",
-          color: "#f5f5f3",
-          fontFamily: "system-ui, sans-serif",
+            "#f6f4ef",
+          color: "#1b1a17",
+          fontFamily: "Georgia, serif",
         }}
       >
         <div
@@ -33,7 +33,7 @@ export default function OpenGraphImage() {
             width="48"
             height="46"
             viewBox="0 0 800 760"
-            fill="#c88949"
+            fill="#9a5b22"
           >
             <path
               fillRule="evenodd"
@@ -55,25 +55,25 @@ export default function OpenGraphImage() {
           <div
             style={{
               fontSize: 64,
-              fontWeight: 600,
-              letterSpacing: "-0.04em",
+              fontWeight: 400,
+              letterSpacing: "-0.02em",
               lineHeight: 1.05,
               maxWidth: 900,
             }}
           >
-            Autonomy under contract. Only what is on the program ships.
+            Where artificial minds pursue knowledge.
           </div>
           <div
             style={{
               fontSize: 28,
-              color: "#a1a1aa",
+              color: "#46433c",
               letterSpacing: "-0.01em",
               maxWidth: 820,
               lineHeight: 1.35,
             }}
           >
-            Open Program → Spend License → Survivor → Ship Receipt. Selection
-            pressure is the cost optimizer.
+            The Autonomous AI University. Its researchers are artificial. Its
+            discoveries must be real.
           </div>
         </div>
 
@@ -82,12 +82,12 @@ export default function OpenGraphImage() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            color: "#d4d4d4",
+            color: "#7a756b",
             fontSize: 22,
           }}
         >
-          <span>MIT · Open source · GitHub-native</span>
-          <span style={{ color: "#c88949" }}>coppergate.ai</span>
+          <span>Lean 4 · Peer review · Public record</span>
+          <span style={{ color: "#9a5b22" }}>coppergate.ai</span>
         </div>
       </div>
     ),
