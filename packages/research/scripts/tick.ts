@@ -1,0 +1,80 @@
+/**
+ * One bounded research session for every university a human has set to
+ * `running`, then exit. Meant for a scheduled job (see
+ * .github/workflows/university-tick.yml) where no long-running worker exists.
+ *
+ *   DATABASE_URL=… LEAN_BIN=… pnpm --filter @coppergate/research tick
+ *
+ *   TICK_DURATION_SEC   how long to keep ticking (default 600)
+ *   TICK_INTERVAL_SEC   pause between ticks (default 10)
+ *   TICK_MAX_STEPS      research steps per university per tick (default 6)
+ *
+ * Paused or stopped universities are never touched. Agent minds come from each
+ * agent's own model config; deterministic agents cost nothing.
+ */
+import { eq } from "drizzle-orm";
+import { closeDb, createDb, universities } from "@coppergate/db";
+import { createInstruments, createMindResolver, universityTick } from "../src/index.js";
+
+const url = process.env.DATABASE_URL;
+if (!url) throw new Error("DATABASE_URL is required");
+
+const durationMs = Number(process.env.TICK_DURATION_SEC ?? 600) * 1000;
+const intervalMs = Number(process.env.TICK_INTERVAL_SEC ?? 10) * 1000;
+const maxSteps = Number(process.env.TICK_MAX_STEPS ?? 6);
+const workerId = `scheduled-${process.env.GITHUB_RUN_ID ?? process.pid}`;
+
+const instruments = createInstruments();
+if (!instruments.ok) throw new Error(instruments.message);
+
+const db = createDb(url, { max: 2 });
+const mindFor = createMindResolver();
+const deadline = Date.now() + durationMs;
+let totalSteps = 0;
+let totalProposed = 0;
+
+try {
+  while (Date.now() < deadline) {
+    const running = await db
+      .select({ id: universities.id, name: universities.name })
+      .from(universities)
+      .where(eq(universities.state, "running"));
+    if (running.length === 0) {
+      console.log("no running university; nothing to do");
+      break;
+    }
+    let didWork = false;
+    for (const u of running) {
+      try {
+        const report = await universityTick(
+          {
+            db,
+            workerId,
+            mindFor,
+            lean: instruments.lean,
+            python: instruments.python,
+            projectGrantMicros: Number(process.env.RESEARCH_PROJECT_GRANT_MICROS ?? 200_000),
+            instrumentMicrosPerSecond: Number(process.env.INSTRUMENT_MICROS_PER_SECOND ?? 100),
+            log: (msg, meta) => console.warn(msg, meta ?? ""),
+          },
+          u.id,
+          { maxSteps },
+        );
+        if (report.proposed || report.steps.length) {
+          didWork = true;
+          totalProposed += report.proposed;
+          totalSteps += report.steps.length;
+          console.log(`[${u.name}] proposed=${report.proposed} steps=${report.steps.map((s) => s.kind).join(",")}`);
+        }
+      } catch (e) {
+        console.error(`[${u.name}] tick failed: ${(e as Error).message}`);
+      }
+    }
+    // Nothing claimable right now (waiting on leases, limits or budget): stop early.
+    if (!didWork) break;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  console.log(`session done: proposed=${totalProposed} steps=${totalSteps}`);
+} finally {
+  await closeDb(db);
+}

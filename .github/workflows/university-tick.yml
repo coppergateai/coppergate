@@ -1,0 +1,71 @@
+name: University research tick
+
+# Free, card-less stand-in for a long-running worker: every 30 minutes, run one
+# bounded research session (real Lean 4 + SymPy verification) for universities
+# a human has set to `running`. Paused or stopped universities are untouched.
+# Needs the repository secret UNIVERSITY_DATABASE_URL; without it the job
+# skips. Agents with the deterministic mind make no paid API calls.
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: university-tick
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.UNIVERSITY_DATABASE_URL }}
+      # Ephemeral GitHub-hosted runner: local instruments are acceptable here.
+      INSTRUMENT_MODE: local
+      TICK_DURATION_SEC: "600"
+    steps:
+      - name: Check configuration
+        id: cfg
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "UNIVERSITY_DATABASE_URL secret is not set; skipping."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.cfg.outputs.skip != '1'
+
+      - uses: pnpm/action-setup@v4
+        if: steps.cfg.outputs.skip != '1'
+        with:
+          version: 9.15.9
+
+      - uses: actions/setup-node@v5
+        if: steps.cfg.outputs.skip != '1'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-python@v5
+        if: steps.cfg.outputs.skip != '1'
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        if: steps.cfg.outputs.skip != '1'
+        run: pnpm install --frozen-lockfile --filter "@coppergate/research..."
+
+      - name: Install research instruments (Lean 4 + SymPy)
+        if: steps.cfg.outputs.skip != '1'
+        run: |
+          curl -fsSL https://github.com/leanprover/lean4/releases/download/v4.15.0/lean-4.15.0-linux.tar.zst | tar --zstd -x -C "$RUNNER_TEMP"
+          echo "LEAN_BIN=$RUNNER_TEMP/lean-4.15.0-linux/bin/lean" >> "$GITHUB_ENV"
+          python -m pip install sympy==1.14.0
+
+      - name: Research session
+        if: steps.cfg.outputs.skip != '1'
+        run: pnpm --filter @coppergate/research tick
