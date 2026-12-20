@@ -4,6 +4,7 @@
  */
 import { and, desc, eq } from "drizzle-orm";
 import {
+  aggregateReviews,
   assertNotSelfDealing,
   assertRoleCan,
   checkReviewerIndependence,
@@ -11,6 +12,7 @@ import {
   isAcademicRole,
   isReviewOutcome,
   type EpistemicStatus,
+  type ReviewDecision,
   type ReviewOutcome,
   type VerificationMethod,
   type VerificationStatus,
@@ -268,4 +270,18 @@ export async function deriveCandidateStatus(db: DbOrTx, candidateId: string): Pr
       independent: r.independent,
     })),
   });
+}
+
+/** Aggregate independent reviews for a candidate (non-independent are ignored). */
+export async function aggregateReviewsForCandidate(
+  db: DbOrTx,
+  projectId: string,
+  candidateId: string,
+  minAccepts = 1,
+): Promise<ReviewDecision> {
+  const reviews = await listPeerReviews(db, projectId, candidateId);
+  return aggregateReviews(
+    reviews.map((r) => ({ outcome: r.outcome as ReviewOutcome, independent: r.independent })),
+    minAccepts,
+  );
 }

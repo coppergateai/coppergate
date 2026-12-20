@@ -120,6 +120,9 @@ importers:
       '@coppergate/mcp-client':
         specifier: workspace:^
         version: link:../../packages/mcp-client
+      '@coppergate/research':
+        specifier: workspace:*
+        version: link:../../packages/research
       '@coppergate/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
@@ -497,6 +500,43 @@ importers:
       '@types/node':
         specifier: ^22.15.21
         version: 22.20.5
+      tsx:
+        specifier: ^4.19.4
+        version: 4.23.15
+      typescript:
+        specifier: ^5.8.3
+        version: 5.9.3
+
+  packages/research:
+    dependencies:
+      '@coppergate/db':
+        specifier: workspace:*
+        version: link:../db
+      '@coppergate/instruments':
+        specifier: workspace:*
+        version: link:../instruments
+      '@coppergate/llm':
+        specifier: workspace:*
+        version: link:../llm
+      '@coppergate/university':
+        specifier: workspace:*
+        version: link:../university
+      drizzle-orm:
+        specifier: ^0.43.1
+        version: 0.43.1(@opentelemetry/api@1.10.0)(postgres@3.4.9)
+    devDependencies:
+      '@coppergate/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@coppergate/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: ^22.15.21
+        version: 22.20.5
+      eslint:
+        specifier: ^9.27.0
+        version: 9.39.5
       tsx:
         specifier: ^4.19.4
         version: 4.23.15

@@ -16,13 +16,13 @@
     "@coppergate/config": "workspace:*",
     "@coppergate/db": "workspace:*",
     "@coppergate/github": "workspace:*",
-    "@coppergate/mcp-client": "workspace:*",
-    "@coppergate/gitlab": "workspace:*",
     "@coppergate/mcp-client": "workspace:^",
+    "@coppergate/gitlab": "workspace:*",
     "@coppergate/sandbox": "workspace:*",
     "@coppergate/scm": "workspace:*",
     "@coppergate/telemetry": "workspace:*",
-    "@playwright/test": "^1.55.0"
+    "@playwright/test": "^1.55.0",
+    "@coppergate/research": "workspace:*"
   },
   "devDependencies": {
     "@coppergate/eslint-config": "workspace:*",
