@@ -1,20 +1,20 @@
 name: University admin
 
 # Human administrative actions on the live university (opening a department,
-# approving a course). Manual only: a maintainer dispatches it, and each action
+# approving a course, conferring a master's degree). Manual only: a maintainer dispatches it, and each action
 # records an institutional decision. Needs the UNIVERSITY_DATABASE_URL secret.
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: "status | open-department | approve-course"
+        description: "status | open-department | approve-course | confer-degree"
         required: true
         default: status
         type: choice
-        options: [status, open-department, approve-course]
+        options: [status, open-department, approve-course, confer-degree]
       target:
-        description: "Department key (open-department) or course code (approve-course)"
+        description: "Department key (open-department), course code (approve-course) or thesis id (confer-degree)"
         required: false
         default: ""
 
