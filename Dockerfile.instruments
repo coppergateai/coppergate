@@ -1,0 +1,25 @@
+# Coppergate scientific instruments image — Lean 4 + Python/SymPy.
+# Used by DockerInstrumentExecutor (INSTRUMENT_MODE=docker). Every run uses
+# --network=none, --read-only, --cap-drop=ALL, and resource limits.
+#
+# Mathlib is optional (large). Build with --build-arg WITH_MATHLIB=1 to add a
+# prebuilt Mathlib project at /opt/mathlib; verification records which was used.
+FROM debian:bookworm-slim
+ARG LEAN_VERSION=4.15.0
+ARG SYMPY_VERSION=1.14.0
+ARG WITH_MATHLIB=0
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl zstd python3 python3-pip git \
+  && curl -fsSL "https://github.com/leanprover/lean4/releases/download/v${LEAN_VERSION}/lean-${LEAN_VERSION}-linux.tar.zst" \
+    | tar --zstd -x -C /opt \
+  && ln -s /opt/lean-${LEAN_VERSION}-linux/bin/lean /usr/local/bin/lean \
+  && ln -s /opt/lean-${LEAN_VERSION}-linux/bin/lake /usr/local/bin/lake \
+  && pip3 install --no-cache-dir --break-system-packages "sympy==${SYMPY_VERSION}" \
+  && if [ "$WITH_MATHLIB" = "1" ]; then \
+       git clone --depth 1 https://github.com/leanprover-community/mathlib4 /opt/mathlib \
+       && cd /opt/mathlib && lake exe cache get && lake build Mathlib; \
+     fi \
+  && apt-get purge -y curl git && apt-get autoremove -y \
+  && rm -rf /var/lib/apt/lists/* \
+  && lean --version && python3 -c "import sympy; print(sympy.__version__)"
+WORKDIR /work

@@ -4,6 +4,7 @@ import { createLogger, initTelemetry } from "@coppergate/telemetry";
 import { runWorkerLoop } from "./loop.js";
 import { gcOrphanSandboxes } from "./sandbox-gc.js";
 import { evaluateSandboxModePolicy } from "./sandbox-mode.js";
+import { startUniversityScheduler } from "./university-tick.js";
 
 const env = loadEnv();
 
@@ -54,6 +55,9 @@ const shutdown = (signal: string) => {
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 
+// Autonomous AI University research scheduler (acts only on running universities).
+const stopUniversity = startUniversityScheduler({ databaseUrl: env.DATABASE_URL, workerId, log });
+
 await runWorkerLoop({
   databaseUrl: env.DATABASE_URL,
   workerId,
@@ -63,4 +67,5 @@ await runWorkerLoop({
   shouldStop: () => stopping,
 });
 
+stopUniversity();
 process.exit(0);

@@ -54,6 +54,19 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Scientific instruments for the university research engine (real Lean +
+      # SymPy; the e2e research scenario skips without them).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install research instruments (Lean 4 + SymPy)
+        run: |
+          curl -fsSL https://github.com/leanprover/lean4/releases/download/v4.15.0/lean-4.15.0-linux.tar.zst | tar --zstd -x -C "$RUNNER_TEMP"
+          echo "LEAN_BIN=$RUNNER_TEMP/lean-4.15.0-linux/bin/lean" >> "$GITHUB_ENV"
+          python -m pip install sympy==1.14.0
+          "$RUNNER_TEMP/lean-4.15.0-linux/bin/lean" --version
+
       - name: Lint
         run: pnpm lint
 

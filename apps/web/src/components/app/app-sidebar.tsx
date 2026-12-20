@@ -236,6 +236,17 @@ export function AppSidebar({
               <span className={styles.navItemLabel}>Insights</span>
             </Link>
             <Link
+              href={`/workspaces/${workspaceId}/university`}
+              className={`${styles.navItem} ${
+                isActive(pathname, `/workspaces/${workspaceId}/university`)
+                  ? styles.navItemActive
+                  : ""
+              }`}
+              onClick={onClose}
+            >
+              <span className={styles.navItemLabel}>University</span>
+            </Link>
+            <Link
               href={`/workspaces/${workspaceId}/activity`}
               className={`${styles.navItem} ${
                 isActive(pathname, `/workspaces/${workspaceId}/activity`)

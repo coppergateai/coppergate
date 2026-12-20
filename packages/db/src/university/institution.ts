@@ -1,0 +1,475 @@
+/**
+ * University founding, operating state, and institutional decision log.
+ */
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import {
+  AGENT_IDENTITY_DISCLOSURE,
+  DEFAULT_RESEARCH_LIMITS,
+  FACULTY_CATALOG,
+  MVP_RESEARCH_AREAS,
+  UNIVERSITY_NAME,
+  UNIVERSITY_TAGLINE,
+  type AcademicRole,
+  type UniversityState,
+} from "@coppergate/university";
+import type { Database } from "../client.js";
+import {
+  academicAgents,
+  agentRelationships,
+  departments,
+  faculties,
+  institutionalDecisions,
+  researchGroups,
+  researchGrants,
+  researchProjects,
+  universities,
+  type University,
+} from "./schema.js";
+
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+type DbOrTx = Database | Tx;
+
+export class UniversityError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "UniversityError";
+    this.code = code;
+  }
+}
+
+export async function recordInstitutionalDecision(
+  db: DbOrTx,
+  input: {
+    universityId: string;
+    actorKind: "human" | "agent" | "system";
+    actorId: string;
+    decision: string;
+    targetType?: string;
+    targetId?: string;
+    rationale?: string;
+    meta?: Record<string, unknown>;
+  },
+): Promise<void> {
+  await db.insert(institutionalDecisions).values({
+    id: crypto.randomUUID(),
+    universityId: input.universityId,
+    actorKind: input.actorKind,
+    actorId: input.actorId,
+    decision: input.decision,
+    targetType: input.targetType ?? null,
+    targetId: input.targetId ?? null,
+    rationale: input.rationale ?? "",
+    meta: input.meta ?? {},
+  });
+}
+
+/** The six MVP academic agents (spec §14). Names are codenames, not people. */
+export const MVP_AGENT_SEED: readonly {
+  name: string;
+  role: AcademicRole;
+  rank: "student" | "researcher" | "professor";
+  interests: string[];
+}[] = [
+  { name: "Lemma", role: "professor", rank: "professor", interests: ["elementary-number-theory", "combinatorics"] },
+  { name: "Sieve", role: "researcher", rank: "researcher", interests: ["elementary-number-theory"] },
+  { name: "Lattice", role: "researcher", rank: "researcher", interests: ["finite-algebraic-structures", "discrete-mathematics"] },
+  { name: "Modulus", role: "student", rank: "student", interests: ["elementary-number-theory", "combinatorics"] },
+  { name: "Referee", role: "reviewer", rank: "researcher", interests: ["discrete-mathematics"] },
+  { name: "Kernel", role: "verifier", rank: "researcher", interests: ["formal-verification"] },
+];
+
+export type FoundUniversityInput = {
+  workspaceId: string;
+  /** Human administrator (users.id) founding the university. */
+  founderUserId: string;
+  /** University-wide budget, micro-USD. */
+  budgetMicros: number;
+  /** Share of the budget allocated to the mathematics faculty (0–1]. */
+  facultyShare?: number;
+  approvedScope?: readonly string[];
+  /** Model config for every seeded agent; defaults to the deterministic mock. */
+  model?: { provider: string; model: string };
+  /** Optional different model config for reviewer/verifier (reduces correlation). */
+  reviewModel?: { provider: string; model: string };
+};
+
+/**
+ * Create the university, its catalogue of faculties (only Mathematical
+ * Sciences operational), the Department of Mathematics, one research group,
+ * the six MVP agents, and the university + faculty grants. Starts paused.
+ * Idempotent per workspace: returns the existing university if present.
+ */
+export async function foundUniversity(
+  db: Database,
+  input: FoundUniversityInput,
+): Promise<{ university: University; created: boolean }> {
+  if (!Number.isInteger(input.budgetMicros) || input.budgetMicros <= 0) {
+    throw new UniversityError("university_invalid_budget", "budget must be a positive integer (micros)");
+  }
+  const existing = await getUniversityForWorkspace(db, input.workspaceId);
+  if (existing) return { university: existing, created: false };
+
+  const scope = [...(input.approvedScope ?? MVP_RESEARCH_AREAS)];
+  for (const area of scope) {
+    if (!(MVP_RESEARCH_AREAS as readonly string[]).includes(area)) {
+      throw new UniversityError("university_scope_unsupported", `area ${area} is outside the MVP scope`);
+    }
+  }
+  const model = input.model ?? { provider: "deterministic", model: "mock-v1" };
+  const reviewModel = input.reviewModel ?? model;
+
+  return db.transaction(async (tx) => {
+    const universityId = crypto.randomUUID();
+    const [university] = await tx
+      .insert(universities)
+      .values({
+        id: universityId,
+        workspaceId: input.workspaceId,
+        name: UNIVERSITY_NAME,
+        tagline: UNIVERSITY_TAGLINE,
+        state: "paused",
+        approvedScope: scope,
+        limits: { ...DEFAULT_RESEARCH_LIMITS },
+        policies: { requireFormalProofForTheorems: true, minIndependentAccepts: 1 },
+      })
+      .returning();
+
+    let mathFacultyId = "";
+    let mathDeptId = "";
+    for (const f of FACULTY_CATALOG) {
+      const facultyId = crypto.randomUUID();
+      await tx.insert(faculties).values({
+        id: facultyId,
+        universityId,
+        key: f.key,
+        name: f.name,
+        operational: f.operational,
+      });
+      for (const d of f.departments) {
+        const deptId = crypto.randomUUID();
+        await tx.insert(departments).values({
+          id: deptId,
+          universityId,
+          facultyId,
+          key: d.key,
+          name: d.name,
+          operational: d.operational,
+        });
+        if (f.key === "mathematical-sciences" && d.key === "mathematics") {
+          mathFacultyId = facultyId;
+          mathDeptId = deptId;
+        }
+      }
+    }
+
+    const groupId = crypto.randomUUID();
+    await tx.insert(researchGroups).values({
+      id: groupId,
+      universityId,
+      departmentId: mathDeptId,
+      key: "discrete-structures",
+      name: "Discrete Structures Group",
+      focus: scope.join(", "),
+    });
+
+    const agentIds = new Map<string, string>();
+    for (const a of MVP_AGENT_SEED) {
+      const id = crypto.randomUUID();
+      agentIds.set(a.name, id);
+      const m = a.role === "reviewer" || a.role === "verifier" ? reviewModel : model;
+      await tx.insert(academicAgents).values({
+        id,
+        universityId,
+        departmentId: mathDeptId,
+        researchGroupId: groupId,
+        name: a.name,
+        role: a.role,
+        rank: a.rank,
+        researchInterests: a.interests,
+        expertise: { disclosure: AGENT_IDENTITY_DISCLOSURE },
+        provider: m.provider,
+        model: m.model,
+      });
+    }
+    const professorId = agentIds.get("Lemma")!;
+    const studentId = agentIds.get("Modulus")!;
+    await tx
+      .update(academicAgents)
+      .set({ supervisorAgentId: professorId })
+      .where(eq(academicAgents.id, studentId));
+    await tx.insert(agentRelationships).values({
+      id: crypto.randomUUID(),
+      universityId,
+      fromAgentId: professorId,
+      toAgentId: studentId,
+      kind: "supervises",
+    });
+
+    const rootGrantId = crypto.randomUUID();
+    await tx.insert(researchGrants).values({
+      id: rootGrantId,
+      universityId,
+      scope: "university",
+      title: "University-wide research budget",
+      capMicros: input.budgetMicros,
+    });
+    const share = Math.min(1, Math.max(0, input.facultyShare ?? 1));
+    const facultyCap = Math.floor(input.budgetMicros * share);
+    if (facultyCap > 0) {
+      await tx.insert(researchGrants).values({
+        id: crypto.randomUUID(),
+        universityId,
+        scope: "faculty",
+        parentId: rootGrantId,
+        facultyId: mathFacultyId,
+        title: "Faculty of Mathematical Sciences budget",
+        capMicros: facultyCap,
+      });
+    }
+
+    await recordInstitutionalDecision(tx, {
+      universityId,
+      actorKind: "human",
+      actorId: input.founderUserId,
+      decision: "university_founded",
+      targetType: "university",
+      targetId: universityId,
+      rationale: "Founded with approved scope and bounded budget",
+      meta: { budgetMicros: input.budgetMicros, approvedScope: scope },
+    });
+    return { university: university!, created: true };
+  });
+}
+
+export async function getUniversityForWorkspace(
+  db: DbOrTx,
+  workspaceId: string,
+): Promise<University | null> {
+  const [row] = await db
+    .select()
+    .from(universities)
+    .where(eq(universities.workspaceId, workspaceId))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function getUniversity(db: DbOrTx, universityId: string): Promise<University | null> {
+  const [row] = await db.select().from(universities).where(eq(universities.id, universityId)).limit(1);
+  return row ?? null;
+}
+
+const STATE_EDGES: Record<UniversityState, readonly UniversityState[]> = {
+  paused: ["running", "stopped"],
+  running: ["paused", "stopped"],
+  stopped: ["paused"],
+};
+
+/**
+ * Human-only operating control. `stopped` is the emergency stop: every
+ * research lease is dropped immediately so no step can continue to write.
+ */
+export async function setUniversityState(
+  db: Database,
+  input: { universityId: string; to: UniversityState; humanUserId: string; reason?: string },
+): Promise<University> {
+  return db.transaction(async (tx) => {
+    const [u] = await tx
+      .select()
+      .from(universities)
+      .where(eq(universities.id, input.universityId))
+      .for("update");
+    if (!u) throw new UniversityError("university_not_found", "university not found");
+    const from = u.state as UniversityState;
+    if (from === input.to) return u;
+    if (!STATE_EDGES[from].includes(input.to)) {
+      throw new UniversityError("university_state_invalid", `cannot move from ${from} to ${input.to}`);
+    }
+    const [updated] = await tx
+      .update(universities)
+      .set({
+        state: input.to,
+        stoppedAt: input.to === "stopped" ? new Date() : u.stoppedAt,
+        updatedAt: new Date(),
+      })
+      .where(eq(universities.id, u.id))
+      .returning();
+    if (input.to === "stopped") {
+      await tx
+        .update(researchProjects)
+        .set({ leaseOwner: null, leaseUntil: null, updatedAt: new Date() })
+        .where(and(eq(researchProjects.universityId, u.id), isNotNull(researchProjects.leaseOwner)));
+    }
+    await recordInstitutionalDecision(tx, {
+      universityId: u.id,
+      actorKind: "human",
+      actorId: input.humanUserId,
+      decision: input.to === "stopped" ? "emergency_stop" : `state_${input.to}`,
+      targetType: "university",
+      targetId: u.id,
+      rationale: input.reason ?? "",
+      meta: { from, to: input.to },
+    });
+    return updated!;
+  });
+}
+
+/** Lightweight counts for the overview — computed from real rows only. */
+export async function getUniversityCounts(db: DbOrTx, universityId: string) {
+  const [row] = await db.execute<{
+    agents: number;
+    projects: number;
+    verified: number;
+    published: number;
+    rejected: number;
+    verifications: number;
+    verifications_passed: number;
+  }>(sql`
+    select
+      (select count(*)::int from academic_agents where university_id = ${universityId} and status = 'active') as agents,
+      (select count(*)::int from research_projects where university_id = ${universityId}) as projects,
+      (select count(*)::int from research_projects where university_id = ${universityId} and state = 'Verified') as verified,
+      (select count(*)::int from research_projects where university_id = ${universityId} and state = 'Published') as published,
+      (select count(*)::int from research_projects where university_id = ${universityId} and state = 'Rejected') as rejected,
+      (select count(*)::int from verification_runs where university_id = ${universityId}) as verifications,
+      (select count(*)::int from verification_runs where university_id = ${universityId} and status = 'passed') as verifications_passed
+  `);
+  return row!;
+}
+
+/** Resolve a university by its workspace slug (public URL key). */
+export async function getUniversityBySlug(
+  db: DbOrTx,
+  slug: string,
+): Promise<{ university: University; workspaceId: string; workspaceName: string; slug: string } | null> {
+  const rows = await db.execute<{ id: string; workspace_id: string; name: string; slug: string }>(sql`
+    select u.id, u.workspace_id, w.name, w.slug
+      from universities u join workspaces w on w.id = u.workspace_id
+     where w.slug = ${slug} and w.status = 'active'
+     limit 1
+  `);
+  const r = rows[0];
+  if (!r) return null;
+  const university = await getUniversity(db, r.id);
+  return university ? { university, workspaceId: r.workspace_id, workspaceName: r.name, slug: r.slug } : null;
+}
+
+export function isUniversityPublic(u: University): boolean {
+  return (u.policies as Record<string, unknown>).publicObservatory === true;
+}
+
+/**
+ * Human-only institutional settings. Making the university public is an
+ * external communication decision and is logged as such.
+ */
+export async function updateUniversityPolicies(
+  db: Database,
+  input: {
+    universityId: string;
+    humanUserId: string;
+    publicObservatory?: boolean;
+    minIndependentAccepts?: number;
+    limits?: Partial<Record<string, number>>;
+  },
+): Promise<University> {
+  return db.transaction(async (tx) => {
+    const [u] = await tx.select().from(universities).where(eq(universities.id, input.universityId)).for("update");
+    if (!u) throw new UniversityError("university_not_found", "university not found");
+    const policies = { ...(u.policies as Record<string, unknown>) };
+    if (input.publicObservatory !== undefined) policies.publicObservatory = input.publicObservatory;
+    if (input.minIndependentAccepts !== undefined) {
+      if (!Number.isInteger(input.minIndependentAccepts) || input.minIndependentAccepts < 1 || input.minIndependentAccepts > 3) {
+        throw new UniversityError("university_invalid_policy", "minIndependentAccepts must be 1–3");
+      }
+      policies.minIndependentAccepts = input.minIndependentAccepts;
+    }
+    const limits = { ...(u.limits as Record<string, number>) };
+    for (const [k, v] of Object.entries(input.limits ?? {})) {
+      if (!(k in DEFAULT_RESEARCH_LIMITS)) throw new UniversityError("university_invalid_limit", `unknown limit ${k}`);
+      if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 100) {
+        throw new UniversityError("university_invalid_limit", `${k} must be an integer 1–100`);
+      }
+      limits[k] = v;
+    }
+    const [updated] = await tx
+      .update(universities)
+      .set({ policies, limits, updatedAt: new Date() })
+      .where(eq(universities.id, u.id))
+      .returning();
+    await recordInstitutionalDecision(tx, {
+      universityId: u.id,
+      actorKind: "human",
+      actorId: input.humanUserId,
+      decision: input.publicObservatory !== undefined ? "external_visibility_changed" : "policies_changed",
+      targetType: "university",
+      targetId: u.id,
+      meta: { publicObservatory: input.publicObservatory, minIndependentAccepts: input.minIndependentAccepts, limits: input.limits },
+    });
+    return updated!;
+  });
+}
+
+/** Human-only: change the university-wide spending limit (and faculty grant). */
+export async function setUniversityBudget(
+  db: Database,
+  input: { universityId: string; humanUserId: string; capMicros: number },
+): Promise<void> {
+  if (!Number.isInteger(input.capMicros) || input.capMicros <= 0) {
+    throw new UniversityError("university_invalid_budget", "budget must be a positive integer (micros)");
+  }
+  await db.transaction(async (tx) => {
+    const [root] = await tx
+      .select()
+      .from(researchGrants)
+      .where(and(eq(researchGrants.universityId, input.universityId), eq(researchGrants.scope, "university")))
+      .for("update");
+    if (!root) throw new UniversityError("grant_not_found", "university grant missing");
+    const [{ allocated }] = (await tx.execute<{ allocated: string }>(sql`
+      select coalesce(sum(cap_micros), 0)::text as allocated from research_grants where parent_id = ${root.id} and scope <> 'faculty'
+    `)) as unknown as [{ allocated: string }];
+    if (input.capMicros < root.spentMicros + Number(allocated)) {
+      throw new UniversityError("university_budget_below_commitments", "budget is below spent + committed grants");
+    }
+    await tx
+      .update(researchGrants)
+      .set({ capMicros: input.capMicros, status: input.capMicros > root.spentMicros ? "active" : "exhausted", updatedAt: new Date() })
+      .where(eq(researchGrants.id, root.id));
+    // The single operational faculty receives the whole budget in the MVP.
+    await tx
+      .update(researchGrants)
+      .set({ capMicros: input.capMicros, status: "active", updatedAt: new Date() })
+      .where(and(eq(researchGrants.parentId, root.id), eq(researchGrants.scope, "faculty")));
+    await recordInstitutionalDecision(tx, {
+      universityId: input.universityId,
+      actorKind: "human",
+      actorId: input.humanUserId,
+      decision: "global_spend_limit_changed",
+      targetType: "grant",
+      targetId: root.id,
+      meta: { from: root.capMicros, to: input.capMicros },
+    });
+  });
+}
+
+export async function listInstitutionalDecisions(db: DbOrTx, universityId: string, limit = 100) {
+  return db
+    .select()
+    .from(institutionalDecisions)
+    .where(eq(institutionalDecisions.universityId, universityId))
+    .orderBy(sql`${institutionalDecisions.createdAt} desc`)
+    .limit(limit);
+}
+
+export async function listUniversityStructure(db: DbOrTx, universityId: string) {
+  const [facs, depts, groups] = await Promise.all([
+    db.select().from(faculties).where(eq(faculties.universityId, universityId)),
+    db.select().from(departments).where(eq(departments.universityId, universityId)),
+    db.select().from(researchGroups).where(eq(researchGroups.universityId, universityId)),
+  ]);
+  return facs.map((f) => ({
+    ...f,
+    departments: depts
+      .filter((d) => d.facultyId === f.id)
+      .map((d) => ({ ...d, groups: groups.filter((g) => g.departmentId === d.id) })),
+  }));
+}

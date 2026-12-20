@@ -24,6 +24,7 @@
     "@coppergate/scm": "workspace:*",
     "@coppergate/signals": "workspace:*",
     "@coppergate/telemetry": "workspace:*",
+    "@coppergate/university": "workspace:*",
     "@lottiefiles/dotlottie-react": "^0.20.0",
     "@next/third-parties": "^15.3.2",
     "geist": "^1.7.2",
