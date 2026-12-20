@@ -31,6 +31,10 @@ jobs:
       # and a human has set a monthly LLM cap for the university.
       LLM_PAID_ENABLED: ${{ vars.LLM_PAID_ENABLED }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # Per-call output ceiling for paid models (bounds the worst-case cost of one call).
+      LLM_MAX_OUTPUT_TOKENS: ${{ vars.LLM_MAX_OUTPUT_TOKENS || '4000' }}
+      # Grant for each newly approved research project, in micro-USD ($1 by default).
+      RESEARCH_PROJECT_GRANT_MICROS: ${{ vars.RESEARCH_PROJECT_GRANT_MICROS || '1000000' }}
     steps:
       - name: Check configuration
         id: cfg
