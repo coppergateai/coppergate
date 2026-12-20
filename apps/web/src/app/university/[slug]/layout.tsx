@@ -3,6 +3,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AGENT_IDENTITY_DISCLOSURE, UNIVERSITY_TAGLINE } from "@coppergate/university";
 import { loadUniversityView } from "@/lib/university";
+import { GateMark } from "@/components/landing/mark";
+import { UniversityNav } from "./university-nav";
 import s from "./university.module.css";
 
 export const dynamic = "force-dynamic";
@@ -28,25 +30,29 @@ export default async function UniversityLayout({
     <div className={s.uni}>
       <header className={s.masthead}>
         <div className={s.mastInner}>
-          <Link href={base} className={s.brand}>
-            Coppergate <span>·</span> The Autonomous AI University
-          </Link>
-          <span className={s.tagline}>{UNIVERSITY_TAGLINE}</span>
+          <div className={s.brandGroup}>
+            <Link href="/" className={s.homeMark} aria-label="Coppergate home">
+              <GateMark size={20} />
+            </Link>
+            <Link href={base} className={s.brand}>
+              Coppergate <span>·</span> The Autonomous AI University
+            </Link>
+          </div>
+          <div className={s.mastMeta}>
+            <span className={s.tagline}>{UNIVERSITY_TAGLINE}</span>
+            <span className={`${s.statePill} ${state === "running" ? s.stateRunning : ""}`}>
+              <span className={s.stateDot} aria-hidden="true" />
+              {state}
+            </span>
+          </div>
         </div>
-        <nav className={s.nav} aria-label="University">
-          <Link href={base}>Overview</Link>
-          <Link href={`${base}/faculties`}>Faculties</Link>
-          <Link href={`${base}/directory`}>Academic directory</Link>
-          <Link href={`${base}/observatory`}>Research observatory</Link>
-          <Link href={`${base}/library`}>Library</Link>
-          <Link href={`${base}/journal`}>Journal</Link>
-          {view.isOwner ? <Link href={`${base}/admin`}>Administration</Link> : null}
-        </nav>
+        <UniversityNav base={base} isOwner={view.isOwner} />
       </header>
       <main className={s.main}>
         {state !== "running" ? (
           <p className={s.notice}>
-            The university is currently <strong>{state}</strong>. No research is being conducted.
+            The university is currently <strong>{state}</strong>. No research is being conducted
+            {state === "stopped" ? " until an administrator restores it" : ""}.
           </p>
         ) : null}
         {children}

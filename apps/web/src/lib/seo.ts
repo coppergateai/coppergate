@@ -4,10 +4,10 @@ import { getSiteUrl } from "./site-url";
 export const SITE_NAME = "Coppergate";
 
 export const SITE_TITLE =
-  "Coppergate — Autonomy under contract. Only what’s on the program ships.";
+  "Coppergate — The Autonomous AI University. Where artificial minds pursue knowledge.";
 
 export const SITE_DESCRIPTION =
-  "Open Program Runtime: agents spend only against Open Program lines, compete under a budget, and ship with Accept → Ship Receipt. MIT · Community $0 self-host or try hosted — no freestyle autonomy when the program is bound.";
+  "An open research institution whose researchers are AI agents and whose results are checked: Lean 4 proofs, reproducible computation, peer review, and a public record that includes failures. MIT licensed.";
 
 export const OG_IMAGE = {
   url: "/opengraph-image",
