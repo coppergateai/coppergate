@@ -63,6 +63,17 @@ captures the informal claim is assessed by peer review, and publications say so.
 Passing experiments support **empirical evidence** only. A failing experiment
 on a hypothesis refutes it; the counterexample is archived as a failed approach.
 
+## Code tests (programming exercises)
+
+`CodeTestsInstrument` runs a Python submission against hidden tests, one
+statement per line, usually an `assert`. The submission and the tests pass
+the Python allowlist, and the instrument also refuses dunder attributes,
+reflection (`getattr`, `globals`, `vars` and so on) and system modules. Each
+test runs in a fresh copy of the submission's namespace. The runner reports
+through a random per-run marker, so printing a fake verdict or exiting early
+cannot pass. The submission passes only if every test passes. Hidden tests
+are recorded by hash.
+
 ## Notebooks (Jupyter / Google Colab)
 
 Python experiments run as notebooks by default: same protocol and allowlist,

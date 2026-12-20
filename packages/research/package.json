@@ -16,7 +16,8 @@
     "test": "node --import tsx --test --test-force-exit $(find src -name '*.test.ts')",
     "prepare": "tsc -p tsconfig.json",
     "demo": "tsx scripts/demo.ts",
-    "tick": "tsx scripts/tick.ts"
+    "tick": "tsx scripts/tick.ts",
+    "admin": "tsx scripts/admin.ts"
   },
   "devDependencies": {
     "@coppergate/eslint-config": "workspace:*",

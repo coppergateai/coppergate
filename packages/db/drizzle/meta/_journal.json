@@ -253,6 +253,13 @@
       "when": 1730000000001,
       "tag": "0035_education",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1730000000002,
+      "tag": "0036_code_tests",
+      "breakpoints": true
     }
   ]
 }

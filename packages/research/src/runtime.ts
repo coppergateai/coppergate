@@ -20,6 +20,7 @@ import {
   LocalInstrumentExecutor,
   NotebookInstrument,
   PythonInstrument,
+  CodeTestsInstrument,
   type InstrumentExecutor,
 } from "@coppergate/instruments";
 import { DeterministicMind } from "./deterministic-mind.js";
@@ -98,6 +99,8 @@ export function createInstruments(env: NodeJS.ProcessEnv = process.env):
       ok: true;
       lean: LeanInstrument;
       python: PythonInstrument;
+      /** Grades programming exercises against hidden tests. */
+      code: CodeTestsInstrument;
       /** Python experiments as Colab/Jupyter notebooks; undefined with NOTEBOOK_EXPERIMENTS=off. */
       notebook: NotebookInstrument | undefined;
       executor: InstrumentExecutor;
@@ -123,6 +126,7 @@ export function createInstruments(env: NodeJS.ProcessEnv = process.env):
       mathlibAvailable: env.LEAN_MATHLIB === "1",
     }),
     python: new PythonInstrument(executor, { pythonBin: inContainer ? "python3" : (env.PYTHON_BIN ?? "python3") }),
+    code: new CodeTestsInstrument(executor, { pythonBin: inContainer ? "python3" : (env.PYTHON_BIN ?? "python3") }),
     notebook:
       env.NOTEBOOK_EXPERIMENTS === "off" || env.NOTEBOOK_EXPERIMENTS === "0"
         ? undefined

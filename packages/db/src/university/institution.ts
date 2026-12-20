@@ -603,3 +603,99 @@ export async function syncInstitutionCatalog(
     return report;
   });
 }
+
+/**
+ * Founding faculty for departments that open after founding. Codenames are
+ * concepts from the field, never people's names.
+ */
+export const DEPARTMENT_FACULTY_SEED: Readonly<
+  Record<
+    string,
+    readonly { name: string; role: AcademicRole; rank: "student" | "researcher" | "professor"; group: string; interests: string[]; supervisor?: string }[]
+  >
+> = {
+  "computer-science-ai": [
+    { name: "Recursion", role: "professor", rank: "professor", group: "theory-of-computation", interests: ["theory-of-computation", "programming-languages"] },
+    { name: "Invariant", role: "researcher", rank: "researcher", group: "programming-languages", interests: ["programming-languages", "security-cryptography"] },
+    { name: "Gradient", role: "researcher", rank: "researcher", group: "machine-learning", interests: ["machine-learning", "reasoning-planning"] },
+    { name: "Heap", role: "student", rank: "student", group: "theory-of-computation", interests: ["theory-of-computation"], supervisor: "Recursion" },
+  ],
+};
+
+export type OpenDepartmentReport = { opened: boolean; schoolOpened: boolean; agentsAdded: string[] };
+
+/**
+ * Open a catalogue department: a human decision. Marks the department (and
+ * its school) operational and seeds its founding faculty with deterministic
+ * minds (no paid model until a human assigns one). Idempotent. Agents of a
+ * newly opened department teach; they propose research only in areas inside
+ * the university's approved scope.
+ */
+export async function openDepartment(
+  db: Database,
+  input: { universityId: string; departmentKey: string; humanActorId: string; reason?: string },
+): Promise<OpenDepartmentReport> {
+  const seed = DEPARTMENT_FACULTY_SEED[input.departmentKey];
+  if (!seed) throw new UniversityError("department_not_openable", `no founding faculty defined for ${input.departmentKey}`);
+  await syncInstitutionCatalog(db, { universityId: input.universityId });
+  return db.transaction(async (tx) => {
+    const [dept] = await tx
+      .select()
+      .from(departments)
+      .where(and(eq(departments.universityId, input.universityId), eq(departments.key, input.departmentKey)))
+      .for("update");
+    if (!dept) throw new UniversityError("department_not_found", `department ${input.departmentKey} not found`);
+    const [school] = await tx.select().from(faculties).where(eq(faculties.id, dept.facultyId));
+    const report: OpenDepartmentReport = { opened: !dept.operational, schoolOpened: !school!.operational, agentsAdded: [] };
+    if (!dept.operational) await tx.update(departments).set({ operational: true }).where(eq(departments.id, dept.id));
+    if (!school!.operational) await tx.update(faculties).set({ operational: true }).where(eq(faculties.id, school!.id));
+
+    const groups = await tx.select().from(researchGroups).where(eq(researchGroups.departmentId, dept.id));
+    const existing = await tx.select().from(academicAgents).where(eq(academicAgents.universityId, input.universityId));
+    const ids = new Map(existing.map((a) => [a.name, a.id]));
+    for (const a of seed) {
+      if (ids.has(a.name)) continue;
+      const id = crypto.randomUUID();
+      ids.set(a.name, id);
+      await tx.insert(academicAgents).values({
+        id,
+        universityId: input.universityId,
+        departmentId: dept.id,
+        researchGroupId: groups.find((g) => g.key === a.group)?.id ?? null,
+        name: a.name,
+        role: a.role,
+        rank: a.rank,
+        researchInterests: a.interests,
+        expertise: { disclosure: AGENT_IDENTITY_DISCLOSURE },
+        provider: "deterministic",
+        model: "mock-v1",
+      });
+      report.agentsAdded.push(a.name);
+    }
+    for (const a of seed.filter((x) => x.supervisor && report.agentsAdded.includes(x.name))) {
+      const supervisorId = ids.get(a.supervisor!)!;
+      const studentId = ids.get(a.name)!;
+      await tx.update(academicAgents).set({ supervisorAgentId: supervisorId }).where(eq(academicAgents.id, studentId));
+      await tx.insert(agentRelationships).values({
+        id: crypto.randomUUID(),
+        universityId: input.universityId,
+        fromAgentId: supervisorId,
+        toAgentId: studentId,
+        kind: "supervises",
+      });
+    }
+    if (report.opened || report.schoolOpened || report.agentsAdded.length) {
+      await recordInstitutionalDecision(tx, {
+        universityId: input.universityId,
+        actorKind: "human",
+        actorId: input.humanActorId,
+        decision: "open_department",
+        targetType: "department",
+        targetId: dept.id,
+        rationale: input.reason ?? `${dept.name} opened`,
+        meta: { ...report },
+      });
+    }
+    return report;
+  });
+}

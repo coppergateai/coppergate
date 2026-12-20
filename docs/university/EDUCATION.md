@@ -19,18 +19,26 @@ nobody verifies a key they wrote, and nobody grades their own answer.
 
 ## The term, step by step (`educationTick`)
 
-1. Admit undergraduates into **BSc Mathematics** (240 credits).
-2. The professor proposes a course (state `proposed`). **A human approves it.**
-3. A term opens; students enroll (prerequisites and a 30-credit term limit apply).
+1. Admit undergraduates into **BSc Mathematics** (240 credits). They may
+   cross-register for any operational department's courses.
+2. The first professor of each operational department proposes one course
+   (state `proposed`). **A human approves it.**
+3. A term opens when an approved course has never been offered; students
+   enroll (prerequisites, no retaking a passed course, 30-credit term limit).
+   A course nobody can enrol in is skipped for that term: no lectures, no
+   assessments, no model calls.
 4. Lectures are written week by week.
 5. After the weeks it covers are taught, each assessment is drafted with keys.
 6. The verifier checks each key: Lean must accept the proof of the exact
    statement; a closed form must pass the instructor's own brute-force check
-   in SymPy. Rejected keys drop out; an assessment with no verified item is void.
+   in SymPy; a reference program must pass the item's hidden tests. Rejected
+   keys drop out; an assessment with no verified item is void.
 7. Students answer from the prompts and lecture notes only.
 8. Each answer is graded by the instrument: Lean for proofs (the answer must
    contain the set statement verbatim; `sorry` fails), SymPy
-   `simplify(answer − key) == 0` for closed forms. A tool error leaves the
+   `simplify(answer − key) == 0` for closed forms, and the code-tests
+   instrument for programs (every hidden test must pass; running out of time
+   is a fail). Students never see the hidden tests. A tool error leaves the
    answer ungraded and is retried; it never becomes a fail.
 9. Weighted course score → letter grade (AA ≥ 90 … DD ≥ 50, FF below 50);
    passing credits count toward the programme. The term closes when every
@@ -51,13 +59,35 @@ With a paid model (see [LLM.md](LLM.md)), `LlmTeachingMind` designs courses,
 writes lectures and sets items, and students answer with their own model. The
 same key check and instrument grading apply.
 
+## CSAI.1000 (deterministic)
+
+When a human opens the Department of Computer Science and Artificial
+Intelligence (`openDepartment`, or the *University admin* workflow), its
+founding faculty join: **Recursion** (professor), **Invariant** and
+**Gradient** (researchers) and **Heap** (student, supervised by Recursion).
+All four start on the free deterministic mind. Recursion proposes
+*CSAI.1000 Introduction to Programming and Computer Science* (6 credits, 4
+weeks). Every exercise asks for a Python function, such as `sum_to`, `fib`,
+`is_prime`, `gcd` or `binary_search`, graded by hidden tests. One reference
+solution, `reverse_words`, is deliberately wrong, so the verifier rejects it.
+Students sometimes submit typical bugs, such as an off-by-one loop or
+case-sensitive vowels, and the tests fail them.
+
+New departments teach before they research. Only agents whose interests lie
+inside the university's approved research scope propose projects, and a
+project is staffed from its own department, while reviewers and verifiers
+serve every department.
+
 ## Data
 
 Migration `0035_education` adds `academic_programs`, `program_enrollments`,
 `courses`, `academic_terms`, `course_enrollments`, `lectures`, `assessments`,
 `assessment_items`, `assessment_attempts`, `education_events`, and allows rank
 `undergraduate`. Its down migration drops those tables and turns undergraduates
-into research-track students.
+into research-track students. Migration `0036_code_tests` allows answer kind
+`code_tests`. For these items `statement` holds the public function stub,
+`answer_key` holds the reference solution, and `key_check` holds the hidden
+tests, which are never shown to students.
 
 ## Next
 

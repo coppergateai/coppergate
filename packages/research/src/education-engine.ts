@@ -12,6 +12,7 @@
 import {
   academicAgents,
   addLecture,
+  courseEnrollments,
   admitToProgram,
   closeTerm,
   createAssessment,
@@ -42,8 +43,14 @@ import {
   type AcademicAgentRow,
   type Database,
 } from "@coppergate/db";
-import type { InstrumentResult, LeanInput, PythonInput, ScientificInstrument } from "@coppergate/instruments";
-import { canTeach, leanAnswerProvesStatement, validateSympyAnswer, type AnswerKind } from "@coppergate/university";
+import type { CodeTestsInput, InstrumentResult, LeanInput, PythonInput, ScientificInstrument } from "@coppergate/instruments";
+import {
+  canTeach,
+  leanAnswerProvesStatement,
+  validateCodeAnswer,
+  validateSympyAnswer,
+  type AnswerKind,
+} from "@coppergate/university";
 import { and, asc, eq } from "drizzle-orm";
 import { BilledCallError, type MindAgent, type MindUsage } from "./mind.js";
 import { checkPaidLlm, WaitError } from "./engine.js";
@@ -55,6 +62,8 @@ export type EducationDeps = {
   teachingMindFor: TeachingMindResolver;
   lean: ScientificInstrument<LeanInput>;
   python: ScientificInstrument<PythonInput>;
+  /** Grades `code_tests` items; without it such items wait. */
+  code?: ScientificInstrument<CodeTestsInput>;
   paidLlm?: PaidLlmGuard;
   now?: () => Date;
   log?: (msg: string, meta?: Record<string, unknown>) => void;
@@ -63,6 +72,17 @@ export type EducationDeps = {
 export type EducationReport = { actions: string[]; waiting?: string };
 
 export const BSC_PROGRAM = { code: "BSC-MATH", name: "BSc Mathematics", level: "bachelor" as const, requiredCredits: 240 };
+
+/** The bachelor's programme a department's courses belong to. */
+export const DEPARTMENT_PROGRAMS: Record<string, { code: string; name: string; level: "bachelor"; requiredCredits: number }> = {
+  mathematics: BSC_PROGRAM,
+  "computer-science-ai": {
+    code: "CSAI-CS",
+    name: "BSc Computer Science and Engineering",
+    level: "bachelor",
+    requiredCredits: 240,
+  },
+};
 
 function toMindAgent(a: AcademicAgentRow): MindAgent {
   return { id: a.id, name: a.name, role: a.role, rank: a.rank, provider: a.provider, model: a.model, interests: a.researchInterests };
@@ -96,9 +116,27 @@ type Verdict = { outcome: "passed" | "failed" | "error"; result: InstrumentResul
 
 /** Check an answer of `kind` with the right instrument. `error` means the tool, not the answer, failed. */
 export async function checkAnswer(
-  deps: Pick<EducationDeps, "lean" | "python">,
-  input: { kind: AnswerKind; answer: string; statement?: string | null; theoremName?: string | null; sympyProgram?: string },
+  deps: Pick<EducationDeps, "lean" | "python" | "code">,
+  input: {
+    kind: AnswerKind;
+    answer: string;
+    statement?: string | null;
+    theoremName?: string | null;
+    sympyProgram?: string;
+    /** code_tests: the hidden tests. */
+    tests?: string | null;
+  },
 ): Promise<Verdict> {
+  if (input.kind === "code_tests") {
+    if (!deps.code) return { outcome: "error", result: null, reasons: ["code-tests instrument unavailable"] };
+    if (!input.tests?.trim()) return { outcome: "failed", result: null, reasons: ["item has no tests"] };
+    const v = validateCodeAnswer(input.answer, input.statement);
+    if (!v.ok) return { outcome: "failed", result: null, reasons: [v.reason] };
+    const r = await deps.code.run({ solution: input.answer, tests: input.tests });
+    // Code that runs out of time is the answer's fault, not the instrument's.
+    if (r.status === "timeout") return { outcome: "failed", result: r, reasons: r.failureReasons };
+    return classify(r);
+  }
   if (input.kind === "lean_proof") {
     if (!input.statement || !input.theoremName) return { outcome: "failed", result: null, reasons: ["item has no statement"] };
     if (!leanAnswerProvesStatement(input.answer, input.statement)) {
@@ -117,6 +155,14 @@ function classify(r: InstrumentResult): Verdict {
   if (r.status === "passed") return { outcome: "passed", result: r, reasons: [] };
   if (r.status === "error" || r.status === "timeout") return { outcome: "error", result: r, reasons: r.failureReasons };
   return { outcome: "failed", result: r, reasons: r.failureReasons };
+}
+
+async function offeredCourseIds(db: Database, universityId: string): Promise<Set<string>> {
+  const rows = await db
+    .selectDistinct({ id: courseEnrollments.courseId })
+    .from(courseEnrollments)
+    .where(eq(courseEnrollments.universityId, universityId));
+  return new Set(rows.map((r) => r.id));
 }
 
 function termName(now: Date, index: number): string {
@@ -157,23 +203,36 @@ async function nextAction(deps: EducationDeps, universityId: string): Promise<st
     .from(academicAgents)
     .where(and(eq(academicAgents.universityId, universityId), eq(academicAgents.status, "active")))
     .orderBy(asc(academicAgents.name));
-  const instructor = agents.find((a) => canTeach(a.role));
+  const depts = await db.select().from(departments).where(eq(departments.universityId, universityId));
+  const deptOf = (a: AcademicAgentRow) => depts.find((d) => d.id === a.departmentId);
+  // Teachers in operational departments; each department teaches its own courses.
+  const teachers = agents.filter((a) => canTeach(a.role) && deptOf(a)?.operational && DEPARTMENT_PROGRAMS[deptOf(a)!.key]);
+  const instructor = teachers.find((a) => deptOf(a)?.key === "mathematics") ?? teachers[0];
   const verifier = agents.find((a) => a.role === "verifier");
   const undergrads = agents.filter((a) => a.role === "student" && a.rank === "undergraduate");
   if (!instructor || !verifier || undergrads.length === 0) return null;
 
-  // Spend helper: models' costs go to the faculty grant like research costs.
-  const [dept] = instructor.departmentId ? await db.select().from(departments).where(eq(departments.id, instructor.departmentId)) : [];
-  const grant = dept ? await getFacultyGrant(db, universityId, dept.facultyId) : null;
-  const charge = async (op: string, agentId: string, usage: MindUsage) => {
-    if (usage.costMicros <= 0 || !grant) return;
+  // Spend helper: a model's cost goes to its own department's faculty grant.
+  const grants = new Map<string, Awaited<ReturnType<typeof getFacultyGrant>>>();
+  const facultyGrant = async (facultyId: string | undefined) => {
+    if (!facultyId) return null;
+    if (!grants.has(facultyId)) grants.set(facultyId, await getFacultyGrant(db, universityId, facultyId));
+    return grants.get(facultyId) ?? null;
+  };
+  // A school without its own grant spends from the mathematics grant, so every
+  // paid call is still recorded against the monthly cap.
+  const grantFor = async (agent: AcademicAgentRow) =>
+    (await facultyGrant(deptOf(agent)?.facultyId)) ?? (await facultyGrant(deptOf(instructor)?.facultyId));
+  const charge = async (op: string, agent: AcademicAgentRow, usage: MindUsage) => {
+    const grant = usage.costMicros > 0 ? await grantFor(agent) : null;
+    if (!grant) return;
     const r = await recordGrantSpend(db, {
       universityId,
       grantId: grant.id,
       costMicros: usage.costMicros,
       kind: "llm_tokens",
       idempotencyKey: `edu:${op}:${now.toISOString()}`,
-      agentId,
+      agentId: agent.id,
       quantity: String(usage.tokens),
       meta: { provider: usage.provider, model: usage.model, op, paid: usage.paid === true },
     });
@@ -184,17 +243,18 @@ async function nextAction(deps: EducationDeps, universityId: string): Promise<st
     await checkPaidLlm(deps, universityId, mind);
     try {
       const r = await fn(mind);
-      await charge(op, agent.id, r.usage);
+      await charge(op, agent, r.usage);
       return r.value;
     } catch (e) {
-      if (e instanceof BilledCallError) await charge(op, agent.id, e.usage);
+      if (e instanceof BilledCallError) await charge(op, agent, e.usage);
       if (e instanceof WaitError) throw e;
       throw new WaitError(`${agent.name} ${op} failed: ${(e as Error).message.slice(0, 200)}`, 30 * 60_000);
     }
   };
 
-  // 1. Program and admissions.
-  const program = await ensureProgram(db, { universityId, departmentId: instructor.departmentId, ...BSC_PROGRAM });
+  // 1. Program and admissions (undergraduates read for the mathematics BSc and
+  //    may cross-register for other departments' courses).
+  const program = await ensureProgram(db, { universityId, departmentId: instructor.departmentId, ...DEPARTMENT_PROGRAMS[deptOf(instructor)!.key]! });
   for (const s of undergrads) {
     if (await admitToProgram(db, { universityId, programId: program.id, studentAgentId: s.id })) {
       await recordEducationEvent(db, { universityId, actorAgentId: s.id, kind: "admitted", summary: `${s.name} admitted to ${program.name}` });
@@ -202,21 +262,27 @@ async function nextAction(deps: EducationDeps, universityId: string): Promise<st
     }
   }
 
-  // 2. Curriculum: the instructor proposes a course; a human approves it.
+  // 2. Curriculum: each teacher proposes one course; a human approves it.
   const allCourses = await listCourses(db, universityId);
-  if (allCourses.length === 0) {
-    const design = await think(instructor, "design_course", (m) =>
-      m.designCourse({ agent: toMindAgent(instructor), programCode: program.code, existingCodes: [] }),
+  for (const teacher of teachers) {
+    if (allCourses.some((c) => c.instructorAgentId === teacher.id || c.proposedByAgentId === teacher.id)) continue;
+    // Only the first course of a department comes from its first teacher.
+    const dept = deptOf(teacher)!;
+    const deptTeachers = teachers.filter((t) => t.departmentId === dept.id);
+    if (deptTeachers[0]?.id !== teacher.id) continue;
+    const deptProgram = await ensureProgram(db, { universityId, departmentId: dept.id, ...DEPARTMENT_PROGRAMS[dept.key]! });
+    const design = await think(teacher, "design_course", (m) =>
+      m.designCourse({ agent: toMindAgent(teacher), programCode: deptProgram.code, existingCodes: allCourses.map((c) => c.code) }),
     );
-    if (!design) return null;
+    if (!design) continue;
     const c = await proposeCourse(db, {
       universityId,
-      programId: program.id,
+      programId: deptProgram.id,
       ...design,
-      instructorAgentId: instructor.id,
-      proposedByAgentId: instructor.id,
+      instructorAgentId: teacher.id,
+      proposedByAgentId: teacher.id,
     });
-    return c ? `propose ${c.code}` : null;
+    if (c) return `propose ${c.code}`;
   }
   const approved = allCourses.filter((c) => c.state === "approved");
   if (approved.length === 0) return null; // waiting for a human to approve
@@ -225,8 +291,9 @@ async function nextAction(deps: EducationDeps, universityId: string): Promise<st
   let term = await getActiveTerm(db, universityId);
   if (!term) {
     const terms = await listTerms(db, universityId);
-    // One term per approved course offering in this MVP: do not reopen once taught.
-    if (terms.length > 0) return null;
+    // A new term opens only when an approved course has never been offered.
+    const offered = await offeredCourseIds(db, universityId);
+    if (!approved.some((c) => !offered.has(c.id))) return null;
     term = await openTerm(db, { universityId, name: termName(now, terms.length + 1) });
     await recordEducationEvent(db, { universityId, kind: "term_opened", summary: `${term.name} opened` });
     return `open term ${term.name}`;
@@ -246,7 +313,10 @@ async function nextAction(deps: EducationDeps, universityId: string): Promise<st
         return `enroll ${s.name} in ${course.code}`;
       }
     }
-    const roster = (await listEnrollments(db, { courseId: course.id, termId: term.id })).filter((e) => e.state === "enrolled");
+    const enrollments = await listEnrollments(db, { courseId: course.id, termId: term.id });
+    // Not offered this term (nobody could enrol): no lectures, no assessments.
+    if (enrollments.length === 0) continue;
+    const roster = enrollments.filter((e) => e.state === "enrolled");
     const rosterIds = roster.map((e) => e.studentAgentId);
 
     // 5. Lectures, in order.
@@ -296,6 +366,7 @@ async function nextAction(deps: EducationDeps, universityId: string): Promise<st
             statement: pending.statement,
             theoremName: pending.theoremName,
             sympyProgram: pending.answerKind === "sympy_value" ? keyCheckProgram(pending.answerKey, pending.keyCheck ?? "assert False") : undefined,
+            tests: pending.keyCheck,
           });
           if (v.outcome === "error") throw new WaitError(`instrument error checking a key: ${v.reasons.join("; ").slice(0, 200)}`, 15 * 60_000);
           await recordKeyCheck(db, {
@@ -356,6 +427,7 @@ async function nextAction(deps: EducationDeps, universityId: string): Promise<st
           statement: item.statement,
           theoremName: item.theoremName,
           sympyProgram: item.answerKind === "sympy_value" ? gradeSympyProgram(toGrade.answer, item.answerKey) : undefined,
+          tests: item.keyCheck,
         });
         if (v.outcome === "error") throw new WaitError(`instrument error while grading: ${v.reasons.join("; ").slice(0, 200)}`, 15 * 60_000);
         await recordAttemptGrade(db, {

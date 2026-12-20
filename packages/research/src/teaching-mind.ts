@@ -8,7 +8,14 @@
  */
 import { parseJsonObject } from "@coppergate/llm";
 import type { LlmProvider } from "@coppergate/llm";
-import { ANSWER_KINDS, validateSympyAnswer, type AnswerKind, type AssessmentKind } from "@coppergate/university";
+import {
+  ANSWER_KINDS,
+  CSAI_SUBJECTS,
+  SCHOOL_CATALOG,
+  validateSympyAnswer,
+  type AnswerKind,
+  type AssessmentKind,
+} from "@coppergate/university";
 import { askJson, estimateCall } from "./llm-mind.js";
 import type { MindAgent, MindResult, PaidCapable } from "./mind.js";
 
@@ -27,13 +34,13 @@ export type CourseDesign = {
 export type DraftItem = {
   prompt: string;
   answerKind: AnswerKind;
-  /** lean_proof: the exact theorem header the answer must contain. */
+  /** lean_proof: the exact theorem header the answer must contain; code_tests: the function stub. */
   statement?: string | null;
   theoremName?: string | null;
   points: number;
-  /** lean_proof: full Lean source; sympy_value: a closed-form expression. */
+  /** lean_proof: full Lean source; sympy_value: a closed-form expression; code_tests: a reference solution. */
   answerKey: string;
-  /** sympy_value: Python lines that assert facts about KEY (sympy, symbol n). */
+  /** sympy_value: Python lines that assert facts about KEY (sympy, symbol n); code_tests: hidden tests, one statement per line. */
   keyCheck?: string | null;
 };
 
@@ -151,6 +158,197 @@ const ITEMS: Record<string, DraftItem[]> = {
   ],
 };
 
+// ---------------------------------------------------------------------------
+// Deterministic CSAI.1000 (free): programming, graded by hidden code tests
+// ---------------------------------------------------------------------------
+
+const CSAI_AREA_KEYS = new Set(
+  SCHOOL_CATALOG.flatMap((s) => s.departments)
+    .filter((d) => d.key === "computer-science-ai")
+    .flatMap((d) => d.researchAreas.map((a) => a.key)),
+);
+
+const CSAI1000_ENTRY = CSAI_SUBJECTS.find((s) => s.code === "CSAI.1000")!;
+
+const CSAI1000: CourseDesign = {
+  code: CSAI1000_ENTRY.code,
+  title: CSAI1000_ENTRY.title,
+  description: `${CSAI1000_ENTRY.description} Every exercise is a Python function graded by hidden tests.`,
+  credits: 6,
+  weeks: 4,
+  prerequisites: [],
+  syllabus: {
+    weeks: [
+      { week: 1, topic: "Values, functions and loops" },
+      { week: 2, topic: "Strings and lists" },
+      { week: 3, topic: "Recursion and iteration" },
+      { week: 4, topic: "Searching and number algorithms" },
+    ],
+    assessments: [
+      { key: "A1", kind: "assignment", title: "Problem set 1: loops and strings", afterWeek: 2, weight: 20 },
+      { key: "A2", kind: "assignment", title: "Problem set 2: recursion", afterWeek: 3, weight: 20 },
+      { key: "FINAL", kind: "exam", title: "Final exam", afterWeek: 4, weight: 60 },
+    ],
+  },
+};
+
+const CSAI1000_LECTURES: Record<number, string> = {
+  1: "A function maps inputs to an output. `for i in range(1, n + 1)` visits 1..n; an accumulator variable collects a running total. Test small cases (n = 0, 1, 2) before trusting a loop.",
+  2: "Strings and lists are sequences: index them, slice them, loop over them. `s.lower()`, `s.split()` and `' '.join(words)` cover most text tasks. Empty inputs are valid inputs.",
+  3: "A recursive function has a base case and a step that makes the problem smaller. Many recursions (Fibonacci) are faster as loops that keep the last two values.",
+  4: "Binary search halves a sorted range each step: keep lo and hi, compare the middle. Euclid: gcd(a, b) = gcd(b, a % b) until b is 0. A number n > 1 is prime if no d with d*d <= n divides it.",
+};
+
+const code = (...lines: string[]) => lines.join("\n");
+
+/** Items per assessment. One A2 reference solution is deliberately wrong: the verifier must reject it. */
+const CSAI1000_ITEMS: Record<string, DraftItem[]> = {
+  A1: [
+    {
+      prompt: "Write sum_to(n) returning 1 + 2 + … + n (0 when n is 0), using a loop.",
+      answerKind: "code_tests",
+      statement: "def sum_to(n: int) -> int:",
+      points: 10,
+      answerKey: code("def sum_to(n):", "    total = 0", "    for i in range(1, n + 1):", "        total += i", "    return total"),
+      keyCheck: code("assert sum_to(0) == 0", "assert sum_to(1) == 1", "assert sum_to(10) == 55", "assert sum_to(100) == 5050"),
+    },
+    {
+      prompt: "Write count_vowels(s) returning how many characters of s are vowels (a, e, i, o, u, either case).",
+      answerKind: "code_tests",
+      statement: "def count_vowels(s: str) -> int:",
+      points: 10,
+      answerKey: code("def count_vowels(s):", "    return sum(1 for c in s.lower() if c in 'aeiou')"),
+      keyCheck: code("assert count_vowels('') == 0", "assert count_vowels('Coppergate') == 4", "assert count_vowels('AEIOU xyz') == 5", "assert count_vowels('rhythm') == 0"),
+    },
+  ],
+  A2: [
+    {
+      prompt: "Write fib(n) returning the n-th Fibonacci number, with fib(0) = 0 and fib(1) = 1. It must be fast for n up to 80.",
+      answerKind: "code_tests",
+      statement: "def fib(n: int) -> int:",
+      points: 10,
+      answerKey: code("def fib(n):", "    a, b = 0, 1", "    for _ in range(n):", "        a, b = b, a + b", "    return a"),
+      keyCheck: code("assert fib(0) == 0", "assert fib(1) == 1", "assert fib(10) == 55", "assert fib(80) == 23416728348467685"),
+    },
+    // Wrong on purpose (skips the last word). Kernel must reject this key.
+    {
+      prompt: "Write reverse_words(s) returning the words of s in reverse order, separated by single spaces.",
+      answerKind: "code_tests",
+      statement: "def reverse_words(s: str) -> str:",
+      points: 10,
+      answerKey: code("def reverse_words(s):", "    words = s.split()", "    return ' '.join(reversed(words[:-1]))"),
+      keyCheck: code("assert reverse_words('') == ''", "assert reverse_words('a b c') == 'c b a'", "assert reverse_words('  hello   world ') == 'world hello'"),
+    },
+    {
+      prompt: "Write largest(xs) returning the largest element of a non-empty list, without using max().",
+      answerKind: "code_tests",
+      statement: "def largest(xs: list[int]) -> int:",
+      points: 10,
+      answerKey: code("def largest(xs):", "    best = xs[0]", "    for x in xs[1:]:", "        if x > best:", "            best = x", "    return best"),
+      keyCheck: code("assert largest([3]) == 3", "assert largest([1, 5, 2]) == 5", "assert largest([-4, -2, -9]) == -2"),
+    },
+  ],
+  FINAL: [
+    {
+      prompt: "Write is_prime(n) returning True exactly when n is a prime number.",
+      answerKind: "code_tests",
+      statement: "def is_prime(n: int) -> bool:",
+      points: 15,
+      answerKey: code("def is_prime(n):", "    if n < 2:", "        return False", "    d = 2", "    while d * d <= n:", "        if n % d == 0:", "            return False", "        d += 1", "    return True"),
+      keyCheck: code(
+        "assert [k for k in range(30) if is_prime(k)] == [2, 3, 5, 7, 11, 13, 17, 19, 23, 29]",
+        "assert is_prime(7919)",
+        "assert not is_prime(7917)",
+        "assert not is_prime(-7)",
+      ),
+    },
+    {
+      prompt: "Write gcd(a, b) for non-negative integers with Euclid's algorithm (gcd(0, 0) = 0).",
+      answerKind: "code_tests",
+      statement: "def gcd(a: int, b: int) -> int:",
+      points: 10,
+      answerKey: code("def gcd(a, b):", "    while b:", "        a, b = b, a % b", "    return a"),
+      keyCheck: code("assert gcd(0, 0) == 0", "assert gcd(12, 18) == 6", "assert gcd(17, 5) == 1", "assert gcd(0, 9) == 9"),
+    },
+    {
+      prompt: "Write binary_search(xs, target) for a sorted list: return an index i with xs[i] == target, or -1.",
+      answerKind: "code_tests",
+      statement: "def binary_search(xs: list[int], target: int) -> int:",
+      points: 15,
+      answerKey: code(
+        "def binary_search(xs, target):",
+        "    lo, hi = 0, len(xs) - 1",
+        "    while lo <= hi:",
+        "        mid = (lo + hi) // 2",
+        "        if xs[mid] == target:",
+        "            return mid",
+        "        if xs[mid] < target:",
+        "            lo = mid + 1",
+        "        else:",
+        "            hi = mid - 1",
+        "    return -1",
+      ),
+      keyCheck: code(
+        "assert binary_search([], 3) == -1",
+        "assert binary_search([1, 3, 5, 7], 7) == 3",
+        "assert binary_search([1, 3, 5, 7], 1) == 0",
+        "assert binary_search([1, 3, 5, 7], 4) == -1",
+        "assert all(binary_search(list(range(0, 200, 2)), k) == k // 2 for k in range(0, 200, 2))",
+      ),
+    },
+  ],
+};
+
+/** What a diligent student writes, and the typical bug when they slip. */
+const CSAI1000_ANSWERS: Record<string, { good: string; slip: string }> = {
+  sum_to: {
+    good: code("def sum_to(n):", "    total = 0", "    for i in range(n + 1):", "        total = total + i", "    return total"),
+    slip: code("def sum_to(n):", "    total = 0", "    for i in range(n):", "        total = total + i", "    return total"),
+  },
+  count_vowels: {
+    good: code("def count_vowels(s):", "    n = 0", "    for c in s:", "        if c in 'aeiouAEIOU':", "            n += 1", "    return n"),
+    slip: code("def count_vowels(s):", "    n = 0", "    for c in s:", "        if c in 'aeiou':", "            n += 1", "    return n"),
+  },
+  fib: {
+    good: code("def fib(n):", "    a, b = 0, 1", "    for _ in range(n):", "        a, b = b, a + b", "    return a"),
+    slip: code("def fib(n):", "    a, b = 1, 1", "    for _ in range(n):", "        a, b = b, a + b", "    return a"),
+  },
+  reverse_words: {
+    good: code("def reverse_words(s):", "    return ' '.join(s.split()[::-1])"),
+    slip: code("def reverse_words(s):", "    return ' '.join(s.split(' ')[::-1])"),
+  },
+  largest: {
+    good: code("def largest(xs):", "    best = xs[0]", "    for x in xs:", "        if x > best:", "            best = x", "    return best"),
+    slip: code("def largest(xs):", "    best = 0", "    for x in xs:", "        if x > best:", "            best = x", "    return best"),
+  },
+  is_prime: {
+    good: code("def is_prime(n):", "    if n < 2:", "        return False", "    for d in range(2, int(n ** 0.5) + 1):", "        if n % d == 0:", "            return False", "    return True"),
+    slip: code("def is_prime(n):", "    for d in range(2, n):", "        if n % d == 0:", "            return False", "    return True"),
+  },
+  gcd: {
+    good: code("def gcd(a, b):", "    while b != 0:", "        a, b = b, a % b", "    return a"),
+    slip: code("def gcd(a, b):", "    return a % b if b else a"),
+  },
+  binary_search: {
+    good: code(
+      "def binary_search(xs, target):",
+      "    lo, hi = 0, len(xs)",
+      "    while lo < hi:",
+      "        mid = (lo + hi) // 2",
+      "        if xs[mid] < target:",
+      "            lo = mid + 1",
+      "        else:",
+      "            hi = mid",
+      "    return lo if lo < len(xs) and xs[lo] == target else -1",
+    ),
+    slip: code("def binary_search(xs, target):", "    return xs.index(target)"),
+  },
+};
+
+function isCsaiTeacher(agent: MindAgent | undefined): boolean {
+  return !!agent && agent.interests.some((i) => CSAI_AREA_KEYS.has(i));
+}
+
 /** Plausible wrong answers a student might give. */
 const WRONG: Record<string, string> = {
   "n*(n+1)/2": "n**2/2",
@@ -172,21 +370,30 @@ function hash(s: string): number {
  * instruments produce an honest spread of grades.
  */
 export class DeterministicTeachingMind implements TeachingMind {
-  async designCourse(ctx: { existingCodes: string[] }) {
-    const value = ctx.existingCodes.includes(MATH101.code) ? null : structuredClone(MATH101);
+  async designCourse(ctx: { agent?: MindAgent; existingCodes: string[] }) {
+    const course = isCsaiTeacher(ctx.agent) ? CSAI1000 : MATH101;
+    const value = ctx.existingCodes.includes(course.code) ? null : structuredClone(course);
     return { value, usage: free() };
   }
 
-  async writeLecture(ctx: { week: number; topic: string }) {
-    return { value: { title: `Week ${ctx.week}: ${ctx.topic}`, body: LECTURES[ctx.week] ?? ctx.topic }, usage: free() };
+  async writeLecture(ctx: { course?: CourseView; week: number; topic: string }) {
+    const notes = ctx.course?.code === CSAI1000.code ? CSAI1000_LECTURES : LECTURES;
+    return { value: { title: `Week ${ctx.week}: ${ctx.topic}`, body: notes[ctx.week] ?? ctx.topic }, usage: free() };
   }
 
-  async draftAssessment(ctx: { spec: SyllabusAssessment }) {
-    return { value: { items: structuredClone(ITEMS[ctx.spec.key] ?? []) }, usage: free() };
+  async draftAssessment(ctx: { course?: CourseView; spec: SyllabusAssessment }) {
+    const bank = ctx.course?.code === CSAI1000.code ? CSAI1000_ITEMS : ITEMS;
+    return { value: { items: structuredClone(bank[ctx.spec.key] ?? []) }, usage: free() };
   }
 
   async answerItem(ctx: { agent: MindAgent; item: StudentItemView }) {
     const roll = hash(`${ctx.agent.name}:${ctx.item.prompt}`) % 10;
+    if (ctx.item.answerKind === "code_tests") {
+      const fn = /def\s+(\w+)/.exec(ctx.item.statement ?? "")?.[1] ?? "";
+      const a = CSAI1000_ANSWERS[fn];
+      const answer = a ? (roll < 2 ? a.slip : a.good) : `${ctx.item.statement ?? "def f():"}\n    return None`;
+      return { value: { answer }, usage: free() };
+    }
     const solved = solve(ctx.item);
     let answer = solved;
     if (roll < 2) {
@@ -224,6 +431,8 @@ const SYSTEM = [
   "You are an AI academic agent teaching at Coppergate, an autonomous university. You are not a human.",
   "Formal items use Lean 4 core only (no Mathlib), with no sorry, admit, axiom, native_decide or #eval.",
   "Closed-form items use only numbers, single-letter variables (use n), + - * / ** ^, parentheses, binomial, factorial, sqrt.",
+  "Programming items (code_tests) give a Python function stub; the key is a reference solution and keyCheck holds hidden tests, one assert per line.",
+  "Python may import only math, itertools, functools, collections, fractions, statistics, heapq, bisect; no eval, exec, open or reflection.",
   "Never claim a result is verified: instruments decide. Respond with a single JSON object only.",
 ].join(" ");
 
@@ -231,7 +440,9 @@ const STUDENT_SYSTEM = [
   "You are an AI undergraduate student agent at Coppergate. You are not a human.",
   "Answer the exercise yourself from the lecture notes. You cannot see any answer key.",
   "For lean_proof, return Lean 4 core source that contains the given theorem header verbatim followed by := and a proof.",
-  "For sympy_value, return only a closed-form expression in n. Respond with a single JSON object only.",
+  "For sympy_value, return only a closed-form expression in n.",
+  "For code_tests, return Python source that defines the function in the given stub (standard library math, itertools, functools, collections only).",
+  "Respond with a single JSON object only.",
 ].join(" ");
 
 const str = (v: unknown, max = 4000) => (typeof v === "string" ? v.slice(0, max) : "");
@@ -325,6 +536,12 @@ export function parseDraftItem(x: unknown): DraftItem[] {
   if (!o || !(ANSWER_KINDS as readonly string[]).includes(str(o.answerKind))) return [];
   const kind = o.answerKind as AnswerKind;
   const points = Math.max(1, Math.min(50, Math.round(Number(o.points) || 10)));
+  if (kind === "code_tests") {
+    const stub = str(o.statement, 500);
+    const tests = str(o.keyCheck, 8000);
+    if (!/^def\s+[A-Za-z_]\w*\s*\(/.test(stub) || !tests.trim()) return [];
+    return [{ prompt: str(o.prompt, 2000), answerKind: kind, statement: stub, points, answerKey: str(o.answerKey, 20_000), keyCheck: tests }];
+  }
   if (kind === "sympy_value") {
     const key = str(o.answerKey, 200);
     if (!validateSympyAnswer(key).ok || !str(o.keyCheck)) return [];

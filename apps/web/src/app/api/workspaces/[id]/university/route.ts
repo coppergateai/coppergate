@@ -1,6 +1,7 @@
 import {
   admitUndergraduateCohort,
   approveCourse,
+  openDepartment,
   foundUniversity,
   getCourse,
   setMonthlyLlmCap,
@@ -182,6 +183,16 @@ export async function PATCH(request: Request, context: RouteContext) {
         if (!c) throw new ApiError("not_found", "Course not found");
         const course = await approveCourse(db, { universityId: university.id, courseId: c.id, humanUserId: user.id }).catch(mapError);
         return jsonOk({ course }, { correlationId });
+      }
+      case "openDepartment": {
+        if (typeof body.departmentKey !== "string") throw new ApiError("bad_request", "departmentKey is required");
+        const report = await openDepartment(db, {
+          universityId: university.id,
+          departmentKey: body.departmentKey,
+          humanActorId: user.id,
+          reason: typeof body.reason === "string" ? body.reason.slice(0, 500) : undefined,
+        }).catch(mapError);
+        return jsonOk({ report }, { correlationId });
       }
       case "admitCohort": {
         const size = typeof body.size === "number" ? body.size : 3;

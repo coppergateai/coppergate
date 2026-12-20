@@ -17,6 +17,7 @@ import {
   foundUniversity,
   getUniversityCounts,
   setUniversityState,
+  openDepartment,
   syncInstitutionCatalog,
   UniversityError,
 } from "./institution.js";
@@ -338,5 +339,45 @@ describe("catalogue sync", { skip: !url }, () => {
       .from(institutionalDecisions)
       .where(and(eq(institutionalDecisions.universityId, university.id), eq(institutionalDecisions.decision, "catalog_synced")));
     assert.equal(decisions.length, 1, "no-op syncs record nothing");
+  });
+});
+
+describe("opening a department", { skip: !url }, () => {
+  let db: Database;
+  before(() => {
+    db = createDb(url!);
+  });
+  after(async () => {
+    await closeDb(db);
+  });
+
+  it("is a recorded human decision that seeds codenamed deterministic faculty, once", async () => {
+    const user = await insertTestUser(db);
+    const ws = (await createWorkspaceWithOwner(db, { name: "Open WS", ownerUserId: user.id })).workspace.id;
+    const { university } = await foundUniversity(db, { workspaceId: ws, founderUserId: user.id, budgetMicros: 1_000_000 });
+    await assert.rejects(openDepartment(db, { universityId: university.id, departmentKey: "physics", humanActorId: user.id }), UniversityError);
+
+    const r = await openDepartment(db, { universityId: university.id, departmentKey: "computer-science-ai", humanActorId: user.id });
+    assert.equal(r.opened, true);
+    assert.equal(r.schoolOpened, true);
+    const [dept] = await db
+      .select()
+      .from(departments)
+      .where(and(eq(departments.universityId, university.id), eq(departments.key, "computer-science-ai")));
+    assert.equal(dept?.operational, true);
+    const agents = await db.select().from(academicAgents).where(eq(academicAgents.departmentId, dept!.id));
+    assert.deepEqual(agents.map((a) => a.name).sort(), ["Gradient", "Heap", "Invariant", "Recursion"]);
+    assert.ok(agents.every((a) => a.provider === "deterministic" && a.researchGroupId));
+    const heap = agents.find((a) => a.name === "Heap")!;
+    assert.equal(heap.supervisorAgentId, agents.find((a) => a.name === "Recursion")!.id);
+
+    const again = await openDepartment(db, { universityId: university.id, departmentKey: "computer-science-ai", humanActorId: user.id });
+    assert.deepEqual(again, { opened: false, schoolOpened: false, agentsAdded: [] });
+    const decisions = await db
+      .select()
+      .from(institutionalDecisions)
+      .where(and(eq(institutionalDecisions.universityId, university.id), eq(institutionalDecisions.decision, "open_department")));
+    assert.equal(decisions.length, 1);
+    assert.equal(decisions[0]!.actorKind, "human");
   });
 });

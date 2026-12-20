@@ -64,7 +64,7 @@ export async function runUniversityTicks(input: {
         });
       }
       const edu = await educationTick(
-        { db: input.db, teachingMindFor, paidLlm, lean: instruments.lean, python: instruments.python },
+        { db: input.db, teachingMindFor, paidLlm, lean: instruments.lean, python: instruments.python, code: instruments.code },
         u.id,
         { maxActions: 8 },
       );
