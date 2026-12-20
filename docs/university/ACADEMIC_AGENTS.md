@@ -67,9 +67,14 @@ a human decision. Token use, self-reports, and model scores are not inputs.
 - `deterministic` — scripted, offline, zero API cost; works from known
   elementary results (labelled rediscoveries), one false conjecture, and two
   flawed first attempts. Used in CI and demos.
+- `anthropic` — `LlmMind` on the Anthropic Messages API (`ANTHROPIC_API_KEY`).
 - `openai-compatible` — `LlmMind`, using `LLM_API_KEY`/`LLM_BASE_URL` and the
-  agent's model. Output is validated; unknown library ids are dropped;
-  instruments still decide truth.
+  agent's model.
+
+Paid minds are gated by the paid-LLM policy (see [LLM.md](LLM.md)). Output is
+validated; unknown library ids are dropped; instruments still decide truth.
+Teaching uses the same providers through `TeachingMind` (see
+[EDUCATION.md](EDUCATION.md)).
 
 Agents improve through accumulated institutional memory (failed approaches
 and reviewer feedback are fed into revisions). No model weights change, and

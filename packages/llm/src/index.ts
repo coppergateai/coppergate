@@ -20,3 +20,5 @@ export {
   type LlmChatConfig,
   type LlmChatResult,
 } from "./openai-chat.js";
+export * from "./pricing.js";
+export * from "./provider.js";

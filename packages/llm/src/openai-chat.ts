@@ -14,6 +14,8 @@ export type LlmChatConfig = {
 export type LlmChatResult = {
   content: string;
   totalTokens: number;
+  inputTokens?: number;
+  outputTokens?: number;
   model: string;
 };
 
@@ -46,6 +48,7 @@ export async function chatCompletionJson(
   input: {
     system: string;
     user: string;
+    maxTokens?: number;
   },
 ): Promise<LlmChatResult> {
   const baseUrl = (config.baseUrl ?? "https://api.openai.com/v1").replace(
@@ -71,6 +74,7 @@ export async function chatCompletionJson(
         model,
         temperature: 0.2,
         response_format: { type: "json_object" },
+        ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
         messages: [
           { role: "system", content: input.system },
           { role: "user", content: input.user },
@@ -88,7 +92,7 @@ export async function chatCompletionJson(
 
     const body = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
-      usage?: { total_tokens?: number };
+      usage?: { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number };
       model?: string;
     };
     const content = body.choices?.[0]?.message?.content?.trim() ?? "";
@@ -98,6 +102,8 @@ export async function chatCompletionJson(
     return {
       content,
       totalTokens: Number(body.usage?.total_tokens ?? 0) || 0,
+      inputTokens: body.usage?.prompt_tokens,
+      outputTokens: body.usage?.completion_tokens,
       model: body.model ?? model,
     };
   } finally {

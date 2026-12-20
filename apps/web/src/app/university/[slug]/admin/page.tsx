@@ -1,13 +1,15 @@
 import { notFound } from "next/navigation";
 import {
   getRootGrant,
+  listCourses,
+  llmSpendThisMonth,
   listAcademicAgents,
   listGrants,
   listInstitutionalDecisions,
   listResearchProjects,
   listResearchTransitions,
 } from "@coppergate/db";
-import { DEFAULT_RESEARCH_LIMITS } from "@coppergate/university";
+import { DEFAULT_RESEARCH_LIMITS, monthlyCapFromLimits } from "@coppergate/university";
 import { db } from "@/lib/db";
 import { formatDate, formatMicros, loadUniversityView } from "@/lib/university";
 import s from "../university.module.css";
@@ -18,12 +20,14 @@ export default async function AdminPage({ params }: { params: Promise<{ slug: st
   const view = await loadUniversityView(slug);
   if (!view.isOwner) notFound();
   const { university } = view;
-  const [agents, root, grants, decisions, suspendedProjects] = await Promise.all([
+  const [agents, root, grants, decisions, suspendedProjects, courses, llmSpent] = await Promise.all([
     listAcademicAgents(db, university.id, { includeRetired: true }),
     getRootGrant(db, university.id),
     listGrants(db, university.id),
     listInstitutionalDecisions(db, university.id, 100),
     listResearchProjects(db, { universityId: university.id, states: ["Suspended"] }),
+    listCourses(db, university.id),
+    llmSpendThisMonth(db, { universityId: university.id }),
   ]);
   const suspended = await Promise.all(
     suspendedProjects.map(async (p) => {
@@ -31,7 +35,10 @@ export default async function AdminPage({ params }: { params: Promise<{ slug: st
       return { id: p.id, title: p.title, reason: t[t.length - 1]?.reason ?? "" };
     }),
   );
-  const limits = { ...DEFAULT_RESEARCH_LIMITS, ...(university.limits as Record<string, number>) };
+  const stored = university.limits as Record<string, number>;
+  const limits = Object.fromEntries(
+    Object.entries(DEFAULT_RESEARCH_LIMITS).map(([k, v]) => [k, typeof stored[k] === "number" ? stored[k] : v]),
+  ) as Record<string, number>;
   return (
     <>
       <h1 className={s.h1}>Administration</h1>
@@ -47,6 +54,9 @@ export default async function AdminPage({ params }: { params: Promise<{ slug: st
         limits={limits}
         agents={agents.map((a) => ({ id: a.id, name: a.name, role: a.role, provider: a.provider, model: a.model, status: a.status }))}
         suspended={suspended}
+        courses={courses.map((c) => ({ id: c.id, code: c.code, title: c.title, state: c.state, credits: c.credits }))}
+        undergraduates={agents.filter((a) => a.rank === "undergraduate").map((a) => a.name)}
+        llm={{ monthlyCapUsd: monthlyCapFromLimits(university.limits) / 1_000_000, spentThisMonthUsd: llmSpent / 1_000_000 }}
       />
 
       <h2 className={s.h2}>Research budgets</h2>

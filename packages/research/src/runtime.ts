@@ -5,9 +5,12 @@
  *   INSTRUMENT_IMAGE               docker image (Dockerfile.instruments)
  *   LEAN_BIN, PYTHON_BIN           binaries for local mode
  *   LEAN_MATHLIB=1                 the environment provides Mathlib
+ *   LLM_PAID_ENABLED=1             allow paid model calls at all (default off)
+ *   ANTHROPIC_API_KEY              for agents whose provider is anthropic
  *   LLM_API_KEY / LLM_BASE_URL     for agents whose provider is openai-compatible
+ *   LLM_PRICES_JSON                prices for models outside the built-in table
  */
-import { resolveLlmChatConfig } from "@coppergate/llm";
+import { createLlmProvider } from "@coppergate/llm";
 import {
   DockerInstrumentExecutor,
   evaluateInstrumentMode,
@@ -18,6 +21,8 @@ import {
 } from "@coppergate/instruments";
 import { DeterministicMind } from "./deterministic-mind.js";
 import { LlmMind } from "./llm-mind.js";
+import { paidLlmEnabled } from "./paid-llm.js";
+import { DeterministicTeachingMind, LlmTeachingMind, type TeachingMind, type TeachingMindResolver } from "./teaching-mind.js";
 import type { AcademicMind, MindAgent, MindResolver } from "./mind.js";
 
 export class MindUnavailable implements AcademicMind {
@@ -43,15 +48,44 @@ export function createMindResolver(env: NodeJS.ProcessEnv = process.env): MindRe
     const hit = cache.get(key);
     if (hit) return hit;
     let mind: AcademicMind;
-    if (agent.provider === "openai-compatible" || agent.provider === "openai") {
-      const cfg = resolveLlmChatConfig({ model: agent.model, timeoutMs: 120_000 });
-      mind = cfg
-        ? new LlmMind(cfg, Number(env.LLM_MICROS_PER_1K_TOKENS ?? 2_000))
-        : new MindUnavailable("no LLM_API_KEY configured for openai-compatible agents");
+    if (!paidLlmEnabled(env)) {
+      mind = new MindUnavailable(`paid LLM calls are turned off (agent ${agent.name} uses ${agent.provider})`);
     } else {
-      mind = new MindUnavailable(`unsupported provider ${agent.provider}`);
+      const p = createLlmProvider({ provider: agent.provider, model: agent.model }, env);
+      mind = p.ok ? new LlmMind(p.provider) : new MindUnavailable(p.message);
     }
     cache.set(key, mind);
+    return mind;
+  };
+}
+
+class TeachingUnavailable implements TeachingMind {
+  constructor(private readonly reason: string) {}
+  private fail(): never {
+    throw new Error(this.reason);
+  }
+  designCourse = async () => this.fail();
+  writeLecture = async () => this.fail();
+  draftAssessment = async () => this.fail();
+  answerItem = async () => this.fail();
+}
+
+/** Same provider rules as research minds: paid only when switched on and priced. */
+export function createTeachingMindResolver(env: NodeJS.ProcessEnv = process.env): TeachingMindResolver {
+  const deterministic = new DeterministicTeachingMind();
+  const cache = new Map<string, TeachingMind>();
+  return (agent: MindAgent) => {
+    if (agent.provider === "deterministic") return deterministic;
+    const key = `${agent.provider}/${agent.model}`;
+    let mind = cache.get(key);
+    if (!mind) {
+      if (!paidLlmEnabled(env)) mind = new TeachingUnavailable(`paid LLM calls are turned off (agent ${agent.name} uses ${agent.provider})`);
+      else {
+        const p = createLlmProvider({ provider: agent.provider, model: agent.model }, env);
+        mind = p.ok ? new LlmTeachingMind(p.provider) : new TeachingUnavailable(p.message);
+      }
+      cache.set(key, mind);
+    }
     return mind;
   };
 }

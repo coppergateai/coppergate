@@ -19,8 +19,9 @@ Administration → **Start research**. The worker's scheduler
 
 Production instruments need `INSTRUMENT_MODE=docker` and an image built from
 `Dockerfile.instruments` (`INSTRUMENT_IMAGE`). Agents use the deterministic
-mind until an administrator switches them to `openai-compatible` (needs
-`LLM_API_KEY`); no paid run happens otherwise.
+mind until an administrator switches them to a paid provider, the deployment
+turns on `LLM_PAID_ENABLED=1` and a human sets a monthly cap ([LLM.md](LLM.md));
+no paid run happens otherwise.
 
 ## What the MVP contains
 

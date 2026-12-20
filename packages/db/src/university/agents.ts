@@ -88,7 +88,8 @@ export async function reviewAgentRank(
   const record = await getContributionRecord(db, agentId);
   const supported = rankSupportedBy(record);
   const from = agent.rank as AcademicRank;
-  if (ACADEMIC_RANKS.indexOf(supported) <= ACADEMIC_RANKS.indexOf(from)) {
+  // Undergraduates move on through their degree programme, not research rank review.
+  if (from === "undergraduate" || ACADEMIC_RANKS.indexOf(supported) <= ACADEMIC_RANKS.indexOf(from)) {
     return { promoted: false, from, to: from, record };
   }
   await db.transaction(async (tx) => {

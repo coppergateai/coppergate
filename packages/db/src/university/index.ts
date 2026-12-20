@@ -6,3 +6,6 @@ export * from "./agents.js";
 export * from "./knowledge.js";
 export * from "./evidence.js";
 export * from "./journal.js";
+export * from "./education-schema.js";
+export * from "./education.js";
+export * from "./llm-spend.js";

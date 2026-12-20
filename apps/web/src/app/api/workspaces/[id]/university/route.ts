@@ -1,5 +1,9 @@
 import {
+  admitUndergraduateCohort,
+  approveCourse,
   foundUniversity,
+  getCourse,
+  setMonthlyLlmCap,
   getResearchProject,
   getUniversityForWorkspace,
   resumeSuspendedProject,
@@ -12,7 +16,16 @@ import {
   UniversityError,
 } from "@coppergate/db";
 import { ApiError } from "@coppergate/errors";
-import { GrantError, ResearchTransitionError, UNIVERSITY_STATES, type UniversityState } from "@coppergate/university";
+import {
+  AGENT_PROVIDERS,
+  EducationError,
+  GrantError,
+  isAgentProvider,
+  MAX_MONTHLY_LLM_CAP_MICROS,
+  ResearchTransitionError,
+  UNIVERSITY_STATES,
+  type UniversityState,
+} from "@coppergate/university";
 import { requireUser } from "@/lib/auth";
 import { requireCsrf } from "@/lib/csrf";
 import { db } from "@/lib/db";
@@ -27,7 +40,7 @@ const MAX_BUDGET_MICROS = 10_000 * 1_000_000; // $10k hard ceiling per change
 
 function mapError(err: unknown): never {
   if (err instanceof UniversityError || err instanceof GrantError) throw new ApiError("conflict", err.message);
-  if (err instanceof ResearchTransitionError) throw new ApiError("conflict", err.message);
+  if (err instanceof ResearchTransitionError || err instanceof EducationError) throw new ApiError("conflict", err.message);
   throw err;
 }
 
@@ -131,8 +144,8 @@ export async function PATCH(request: Request, context: RouteContext) {
         if (!agent || agent.universityId !== university.id) throw new ApiError("not_found", "Agent not found");
         if (typeof body.provider === "string" && typeof body.model === "string") {
           const provider = body.provider.trim();
-          if (!["deterministic", "openai-compatible"].includes(provider)) {
-            throw new ApiError("bad_request", "provider must be deterministic or openai-compatible");
+          if (!isAgentProvider(provider)) {
+            throw new ApiError("bad_request", `provider must be one of ${AGENT_PROVIDERS.join(", ")}`);
           }
           await updateAgentModelConfig(db, {
             agentId: agent.id,
@@ -162,6 +175,26 @@ export async function PATCH(request: Request, context: RouteContext) {
           additionalGrantMicros: body.additionalGrantUsd === undefined ? undefined : usdToMicros(body.additionalGrantUsd),
         }).catch(mapError);
         return jsonOk({ project }, { correlationId });
+      }
+      case "approveCourse": {
+        if (typeof body.courseId !== "string") throw new ApiError("bad_request", "courseId is required");
+        const c = await getCourse(db, { universityId: university.id, courseId: body.courseId });
+        if (!c) throw new ApiError("not_found", "Course not found");
+        const course = await approveCourse(db, { universityId: university.id, courseId: c.id, humanUserId: user.id }).catch(mapError);
+        return jsonOk({ course }, { correlationId });
+      }
+      case "admitCohort": {
+        const size = typeof body.size === "number" ? body.size : 3;
+        const admitted = await admitUndergraduateCohort(db, { universityId: university.id, humanUserId: user.id, size }).catch(mapError);
+        return jsonOk({ admitted }, { correlationId });
+      }
+      case "llmCap": {
+        const usd = body.monthlyCapUsd;
+        if (typeof usd !== "number" || !Number.isFinite(usd) || usd < 0) throw new ApiError("bad_request", "monthlyCapUsd must be 0 or more");
+        const capMicros = Math.round(usd * 1_000_000);
+        if (capMicros > MAX_MONTHLY_LLM_CAP_MICROS) throw new ApiError("bad_request", "monthly cap exceeds the ceiling");
+        await setMonthlyLlmCap(db, { universityId: university.id, humanUserId: user.id, capMicros }).catch(mapError);
+        return jsonOk({ ok: true }, { correlationId });
       }
       default:
         throw new ApiError("bad_request", "unknown action");
