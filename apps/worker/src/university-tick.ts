@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { createDb, universities, type Database } from "@coppergate/db";
 import {
   createInstruments,
+  createLiteratureSource,
   createMindResolver,
   createPaidLlmGuard,
   createTeachingMindResolver,
@@ -14,6 +15,9 @@ import {
   universityTick,
 } from "@coppergate/research";
 import type { Logger } from "@coppergate/telemetry";
+
+/** One arXiv client per process, so its request spacing holds across ticks. */
+const literature = createLiteratureSource();
 
 export async function runUniversityTicks(input: {
   db: Database;
@@ -43,6 +47,8 @@ export async function runUniversityTicks(input: {
           paidLlm,
           lean: instruments.lean,
           python: instruments.python,
+          notebook: instruments.notebook,
+          literature,
           projectGrantMicros: Number(process.env.RESEARCH_PROJECT_GRANT_MICROS ?? 200_000),
           instrumentMicrosPerSecond: Number(process.env.INSTRUMENT_MICROS_PER_SECOND ?? 100),
           log: (msg, meta) => input.log.warn(msg, meta),

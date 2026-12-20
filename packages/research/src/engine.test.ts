@@ -14,17 +14,22 @@ import {
   createWorkspaceWithOwner,
   foundUniversity,
   getPublication,
+  getRunArtifact,
   insertTestUser,
+  listArchive,
   knowledgeRecords,
   listPublications,
   listResearchEvents,
+  renderPublicationPaper,
   researchProjects,
   setUniversityState,
   universities,
   verificationRuns,
   type Database,
 } from "@coppergate/db";
-import { LeanInstrument, LocalInstrumentExecutor, PythonInstrument } from "@coppergate/instruments";
+import { LeanInstrument, LocalInstrumentExecutor, NotebookInstrument, PythonInstrument } from "@coppergate/instruments";
+import type { ExternalPaper } from "@coppergate/university";
+import type { LiteratureSource } from "./literature.js";
 import { DeterministicMind } from "./deterministic-mind.js";
 import { universityTick, type EngineDeps } from "./engine.js";
 import type { AcademicMind } from "./mind.js";
@@ -54,6 +59,25 @@ async function setup(db: Database, budgetMicros = 50_000_000) {
   return { userId: user.id, universityId: university.id };
 }
 
+/** Test fixture standing in for arXiv (no network in tests). */
+const FIXTURE_PAPER: ExternalPaper = {
+  source: "arxiv",
+  externalId: "0000.00001",
+  version: "v1",
+  title: "Test fixture: sums of odd numbers and squares",
+  authors: ["Fixture Author"],
+  published: "2020-01-01T00:00:00Z",
+  updated: null,
+  abstract: "This fixture discusses odd numbers, squares and consecutive naturals. It exists only for tests.",
+  url: "https://arxiv.org/abs/0000.00001",
+  pdfUrl: null,
+  primaryCategory: "math.NT",
+  categories: ["math.NT"],
+  doi: null,
+  journalRef: null,
+};
+const fixtureLiterature: LiteratureSource = { name: "fixture", search: async () => [FIXTURE_PAPER] };
+
 function deps(db: Database, workerId: string, clock: { t: number }, mind: AcademicMind = new DeterministicMind()): EngineDeps {
   const exec = new LocalInstrumentExecutor();
   return {
@@ -62,6 +86,8 @@ function deps(db: Database, workerId: string, clock: { t: number }, mind: Academ
     mindFor: () => mind,
     lean: new LeanInstrument(exec, { leanBin: LEAN_BIN }),
     python: new PythonInstrument(exec),
+    notebook: new NotebookInstrument(exec),
+    literature: fixtureLiterature,
     now: () => new Date(clock.t),
     leaseMs: 5 * 60_000,
     projectGrantMicros: 500_000,
@@ -153,10 +179,34 @@ describe("autonomous research engine — mathematics MVP", { skip }, () => {
       assert.match(full.current.title, /rediscovery/i);
     }
 
+    // Literature review imported the (fixture) paper once and recorded reading notes.
+    const lit = await db.select().from(knowledgeRecords).where(eq(knowledgeRecords.universityId, universityId));
+    const ext = lit.filter((k) => k.kind === "external_literature");
+    assert.equal(ext.length, 1, "imported once, deduplicated by index id");
+    assert.match(String((ext[0]!.provenance as { citation?: string }).citation), /arXiv:0000\.00001/);
+
+    // Experiments ran as notebooks; the archive serves executed notebooks, failed runs included.
+    const archive = await listArchive(db, universityId);
+    const nbRuns = archive.runs.filter((x) => x.tool === "python3-notebook");
+    assert.ok(nbRuns.length > 0, "python experiments ran as notebooks");
+    assert.ok(archive.runs.some((x) => x.status !== "passed"), "failed runs are archived too");
+    const executed = nbRuns[0]!.artifacts.find((a) => a.name.endsWith(".executed.ipynb"))!;
+    const file = await getRunArtifact(db, universityId, nbRuns[0]!.id, executed.name);
+    assert.equal((JSON.parse(file!.content) as { nbformat: number }).nbformat, 4);
+    assert.ok(archive.papers.length >= 5);
+    assert.equal(archive.literature.length, 1);
+
+    // Papers render as Markdown, LaTeX and BibTeX from persisted records.
+    const md = await renderPublicationPaper(db, universityId, archive.papers[0]!.slug, "md");
+    assert.match(md!.content, /## Verification evidence/);
+    const tex = await renderPublicationPaper(db, universityId, archive.papers[0]!.slug, "tex");
+    assert.match(tex!.content, /\\begin\{document\}/);
+
     // The event stream records the real history.
     const events = await listResearchEvents(db, { universityId, limit: 1000 });
     assert.ok(events.some((e) => e.kind === "verification_failed"));
     assert.ok(events.some((e) => e.kind === "published"));
+    assert.ok(events.some((e) => e.kind === "literature_searched"));
 
     // Pause: nothing further happens.
     await setUniversityState(db, { universityId, to: "paused", humanUserId: userId });

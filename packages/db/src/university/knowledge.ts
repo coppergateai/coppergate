@@ -33,6 +33,8 @@ export type Provenance = {
   source?: string;
   /** For external literature: citation supplied by a human or importer. */
   citation?: string;
+  /** Importer metadata (index id, url, authors, bibtex, ...). */
+  [key: string]: unknown;
 };
 
 export async function addKnowledgeRecord(

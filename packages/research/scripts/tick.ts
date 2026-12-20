@@ -20,6 +20,7 @@ import { eq } from "drizzle-orm";
 import { closeDb, createDb, syncInstitutionCatalog, universities } from "@coppergate/db";
 import {
   createInstruments,
+  createLiteratureSource,
   createMindResolver,
   createPaidLlmGuard,
   createTeachingMindResolver,
@@ -36,6 +37,8 @@ const maxSteps = Number(process.env.TICK_MAX_STEPS ?? 6);
 const workerId = `scheduled-${process.env.GITHUB_RUN_ID ?? process.pid}`;
 
 const instruments = createInstruments();
+// arXiv search during literature review (LITERATURE_SEARCH=off disables it).
+const literature = createLiteratureSource();
 if (!instruments.ok) throw new Error(instruments.message);
 
 const db = createDb(url, { max: 2 });
@@ -79,6 +82,8 @@ try {
             paidLlm,
             lean: instruments.lean,
             python: instruments.python,
+            notebook: instruments.notebook,
+            literature,
             projectGrantMicros: Number(process.env.RESEARCH_PROJECT_GRANT_MICROS ?? 200_000),
             instrumentMicrosPerSecond: Number(process.env.INSTRUMENT_MICROS_PER_SECOND ?? 100),
             log: (msg, meta) => console.warn(msg, meta ?? ""),

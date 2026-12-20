@@ -8,3 +8,6 @@ export * from "./institution.js";
 export * from "./education.js";
 export * from "./llm-policy.js";
 export * from "./catalog.js";
+export * from "./notebook.js";
+export * from "./literature.js";
+export * from "./paper.js";

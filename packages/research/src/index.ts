@@ -6,3 +6,4 @@ export * from "./runtime.js";
 export * from "./paid-llm.js";
 export * from "./teaching-mind.js";
 export * from "./education-engine.js";
+export * from "./literature.js";

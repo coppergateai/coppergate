@@ -63,6 +63,12 @@ captures the informal claim is assessed by peer review, and publications say so.
 Passing experiments support **empirical evidence** only. A failing experiment
 on a hypothesis refutes it; the counterexample is archived as a failed approach.
 
+## Notebooks (Jupyter / Google Colab)
+
+Python experiments run as notebooks by default: same protocol and allowlist,
+cell by cell in one process; shell escapes, IPython magics and `google.colab`
+are rejected. The executed `.ipynb` is archived. See [`ARCHIVE.md`](./ARCHIVE.md).
+
 ## Isolation
 
 | Mode | Isolation | Allowed |
