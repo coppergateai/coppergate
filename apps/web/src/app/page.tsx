@@ -1,45 +1,25 @@
 import type { Metadata } from "next";
-import {
-  ArenaPreviewSection,
-  CapabilityStrip,
-  EvidenceSection,
-  FaqBlock,
-  FinalCta,
-  FitnessSection,
-  HeroSection,
-  PilotProjectsSection,
-  SecuritySection,
-  SignalAdaptersSection,
-  StackRibbon,
-  SurvivorWorkflow,
-} from "@/components/marketing";
+import { UniversityLanding } from "@/components/landing/university-landing";
 import { publicPageMetadata } from "@/lib/seo";
+import { loadPublicRecord, PUBLIC_UNIVERSITY_SLUG } from "@/lib/university-public";
 import { JsonLd } from "./json-ld";
 import { LandingFunnelBeacon } from "./landing-funnel";
-import { SiteChrome } from "./site-chrome";
 
 export const metadata: Metadata = publicPageMetadata({
   path: "/",
   // Root layout already sets the default title/description.
 });
 
-export default function HomePage() {
+/** Live figures are read from the database; refresh at most every 5 minutes. */
+export const revalidate = 300;
+
+export default async function HomePage() {
+  const record = await loadPublicRecord();
   return (
-    <SiteChrome>
+    <>
       <LandingFunnelBeacon />
       <JsonLd />
-      <HeroSection />
-      <StackRibbon />
-      <CapabilityStrip />
-      <ArenaPreviewSection />
-      <SurvivorWorkflow />
-      <EvidenceSection />
-      <FitnessSection />
-      <SignalAdaptersSection />
-      <SecuritySection />
-      <PilotProjectsSection />
-      <FaqBlock />
-      <FinalCta />
-    </SiteChrome>
+      <UniversityLanding record={record} universitySlug={PUBLIC_UNIVERSITY_SLUG} />
+    </>
   );
 }

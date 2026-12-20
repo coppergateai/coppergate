@@ -97,12 +97,13 @@ describe("sitemap route", () => {
 });
 
 describe("llms.txt", () => {
-  it("lists Open Program Runtime and current positioning", () => {
+  it("leads with the university and still lists Open Program Runtime", () => {
     const src = readFileSync(
       path.join(process.cwd(), "public/llms.txt"),
       "utf8",
     );
-    assert.match(src, /Autonomy under contract/);
+    assert.match(src, /Autonomous AI University/);
+    assert.match(src, /autonomy is under contract/);
     assert.match(src, /\/docs\/open-program-runtime/);
     assert.match(src, /Ship Receipt/);
   });
