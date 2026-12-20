@@ -1,0 +1,8 @@
+# Pinned Python packages for the university's scientific instruments.
+# Installed by CI, the research tick workflow and Dockerfile.instruments; keep
+# NOTEBOOK_PACKAGES in src/python.ts in step (a test checks it). Every run
+# records the versions it actually found in its reproducibility metadata.
+sympy==1.14.0
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
