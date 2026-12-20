@@ -11,3 +11,4 @@ export * from "./education.js";
 export * from "./llm-spend.js";
 export * from "./literature.js";
 export * from "./archive.js";
+export * from "./bulletin.js";
