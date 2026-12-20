@@ -8,7 +8,8 @@ name: University research tick
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    # Off the top of the hour: GitHub drops many :00/:30 schedules under load.
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 
 concurrency:
