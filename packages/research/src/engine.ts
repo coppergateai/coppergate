@@ -85,6 +85,8 @@ export type EngineDeps = {
   instrumentMicrosPerSecond?: number;
   /** Grant allocated to each approved project. */
   projectGrantMicros?: number;
+  /** Minimum time between two proposals by the same paid-model agent (default 7 days). */
+  paidProposalIntervalMs?: number;
   /** Required for agents on paid providers; without it paid minds never run. */
   paidLlm?: PaidLlmGuard;
   log?: (msg: string, meta?: Record<string, unknown>) => void;
@@ -112,6 +114,9 @@ export class WaitError extends Error {
 }
 
 const SYSTEM = "system:research-engine";
+
+/** A paid-model agent proposes at most one new question per week. */
+export const PAID_PROPOSAL_INTERVAL_MS = 7 * 24 * 60 * 60_000;
 
 /** Paid minds need the guard and an open budget; otherwise the step waits. */
 export async function checkPaidLlm(deps: { paidLlm?: PaidLlmGuard }, universityId: string, mind: PaidCapable): Promise<void> {
@@ -423,6 +428,17 @@ class Step {
     const known = new Set(ctx.library.map((l) => l.id));
     const related = lit.relatedRecordIds.filter((id) => known.has(id));
     const dropped = lit.relatedRecordIds.length - related.length;
+    // "Possibly novel" needs an external search that actually ran; the
+    // university library alone cannot support it.
+    const [searched] = await this.db
+      .select({ id: researchEvents.id })
+      .from(researchEvents)
+      .where(and(eq(researchEvents.projectId, this.project.id), eq(researchEvents.kind, "literature_searched")))
+      .limit(1);
+    if (lit.novelty === "possibly_novel" && !searched) {
+      lit.novelty = "unassessed";
+      await this.event("novelty_downgraded", "No external literature search succeeded, so novelty stays unassessed", reviewer.id);
+    }
     await this.event("literature_reviewed", lit.notes, reviewer.id, { related, novelty: lit.novelty, droppedUnknownIds: dropped });
     if (lit.alreadyEstablished) {
       await this.move("Rejected", { reason: "Already established in the university library" });
@@ -725,7 +741,7 @@ class Step {
           reproducibility: reproducibility || "See verification runs.",
         },
         referenceIds: relatedIds,
-        novelty: (this.project.novelty as NoveltyAssessment) === "unassessed" ? "rediscovery" : (this.project.novelty as NoveltyAssessment),
+        novelty: this.project.novelty as NoveltyAssessment,
         actor: `agent:${lead.id}`,
       });
       await this.event("published", paper.title, lead.id, { publicationId: pub.publicationId, slug: pub.slug });
@@ -885,7 +901,16 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
     .from(researchEvents)
     .where(and(eq(researchEvents.universityId, university.id), eq(researchEvents.kind, "no_proposal"), gte(researchEvents.createdAt, since)));
   const idleIds = new Set(idle.map((r) => r.id));
-  const ready = proposers.filter((p) => !idleIds.has(p.id));
+  // Paid proposers propose at most once per PAID_PROPOSAL_INTERVAL (a week by default).
+  const paidSince = new Date((deps.now?.() ?? new Date()).getTime() - (deps.paidProposalIntervalMs ?? PAID_PROPOSAL_INTERVAL_MS));
+  const recent = await db
+    .select({ id: researchProjects.proposerAgentId })
+    .from(researchProjects)
+    .where(and(eq(researchProjects.universityId, university.id), gte(researchProjects.createdAt, paidSince)));
+  const recentIds = new Set(recent.map((r) => r.id));
+  const ready = proposers.filter(
+    (p) => !idleIds.has(p.id) && !(deps.mindFor(toMindAgent(p)).paid && recentIds.has(p.id)),
+  );
   if (!ready.length) return 0;
   ready.sort((a, b) => n(a.id) - n(b.id) || a.name.localeCompare(b.name));
   const proposer = ready[0]!;
