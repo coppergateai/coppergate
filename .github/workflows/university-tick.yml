@@ -35,6 +35,8 @@ jobs:
       LLM_MAX_OUTPUT_TOKENS: ${{ vars.LLM_MAX_OUTPUT_TOKENS || '4000' }}
       # Grant for each newly approved research project, in micro-USD ($1 by default).
       RESEARCH_PROJECT_GRANT_MICROS: ${{ vars.RESEARCH_PROJECT_GRANT_MICROS || '1000000' }}
+      # Literature review searches arXiv (free, public API). Set the variable to "off" to stop it.
+      LITERATURE_SEARCH: ${{ vars.LITERATURE_SEARCH }}
     steps:
       - name: Check configuration
         id: cfg

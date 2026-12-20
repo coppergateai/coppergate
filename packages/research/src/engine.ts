@@ -20,6 +20,7 @@ import {
   getFacultyGrant,
   getProjectGrant,
   getUniversity,
+  importExternalPaper,
   listCandidates,
   listPeerReviews,
   listVerificationRuns,
@@ -45,12 +46,14 @@ import {
   type ResearchProjectRow,
   type University,
 } from "@coppergate/db";
-import type { InstrumentResult, LeanInput, PythonInput, ScientificInstrument } from "@coppergate/instruments";
+import type { InstrumentResult, LeanInput, NotebookInput, PythonInput, ScientificInstrument } from "@coppergate/instruments";
 import {
   DEFAULT_RESEARCH_LIMITS,
   epistemicRank,
   finalDecision,
+  formatCitation,
   isDiminishingReturn,
+  readPaper,
   isResearchState,
   type NoveltyAssessment,
   type ResearchLimits,
@@ -59,12 +62,22 @@ import {
 } from "@coppergate/university";
 import { BilledCallError, type CandidateDraft, type LibraryEntry, type MindAgent, type MindResolver, type MindUsage, type PaidCapable, type ProjectContext } from "./mind.js";
 import { LlmBudgetError, type PaidLlmGuard } from "./paid-llm.js";
+import { searchForQuestion, type LiteratureSource } from "./literature.js";
 
 export type EngineDeps = {
   db: Database;
   mindFor: MindResolver;
   lean: ScientificInstrument<LeanInput>;
   python: ScientificInstrument<PythonInput>;
+  /**
+   * When set, Python experiments run as Jupyter/Colab notebooks (cells split on
+   * `# %%`) and the executed notebook is archived. Same evidence protocol.
+   */
+  notebook?: ScientificInstrument<NotebookInput>;
+  /** When set, literature review first searches this index for real papers. */
+  literature?: LiteratureSource;
+  /** Papers imported per literature search (default 5). */
+  literatureMax?: number;
   workerId: string;
   leaseMs?: number;
   now?: () => Date;
@@ -302,7 +315,9 @@ class Step {
     const result =
       which === "lean"
         ? await this.deps.lean.run({ source: candidate.leanSource ?? "", theorems: theoremsOf(candidate) })
-        : await this.deps.python.run({ source: candidate.pythonSource ?? "" });
+        : this.deps.notebook
+          ? await this.deps.notebook.run({ source: candidate.pythonSource ?? "", name: `experiment-rev${candidate.revision}` })
+          : await this.deps.python.run({ source: candidate.pythonSource ?? "" });
     const row = await recordVerificationRun(this.db, {
       universityId: this.university.id,
       projectId: this.project.id,
@@ -337,6 +352,55 @@ class Step {
 
   // ── state handlers ────────────────────────────────────────────────────────
 
+  /**
+   * Once per project: search the external index for the question, import real
+   * papers into the library and record reading notes quoted from their
+   * abstracts. An unreachable index is recorded and the review goes on with
+   * the library as it is; nothing is ever made up in its place.
+   */
+  async searchLiterature(reviewer: AcademicAgentRow) {
+    const src = this.deps.literature;
+    if (!src) return;
+    const [done] = await this.db
+      .select({ id: researchEvents.id })
+      .from(researchEvents)
+      .where(
+        and(
+          eq(researchEvents.projectId, this.project.id),
+          inArray(researchEvents.kind, ["literature_searched", "literature_search_unavailable"]),
+        ),
+      )
+      .limit(1);
+    if (done) return;
+    try {
+      const { query, papers } = await searchForQuestion(src, this.project.question, {
+        area: this.project.area,
+        max: this.deps.literatureMax ?? 5,
+      });
+      const notes: Record<string, unknown>[] = [];
+      for (const paper of papers) {
+        const { record, created } = await importExternalPaper(this.db, {
+          universityId: this.university.id,
+          paper,
+          importedBy: `system:literature-${src.name}`,
+          area: this.project.area,
+        });
+        const note = readPaper(paper, this.project.question);
+        notes.push({ recordId: record.id, created, citation: formatCitation(paper), url: paper.url, ...note });
+      }
+      notes.sort((a, b) => (b.relevance as number) - (a.relevance as number));
+      const summary = notes.length
+        ? `Searched ${src.name} for "${query}" and read ${notes.length} paper(s): ${notes
+            .slice(0, 3)
+            .map((n) => `${n.citation as string} (relevance ${n.relevance as number})`)
+            .join("; ")}`
+        : `Searched ${src.name} for "${query}"; no papers found.`;
+      await this.event("literature_searched", summary, reviewer.id, { source: src.name, query, papers: notes });
+    } catch (e) {
+      await this.event("literature_search_unavailable", `Could not reach ${src.name}: ${(e as Error).message}`, reviewer.id, { source: src.name });
+    }
+  }
+
   async Proposed() {
     await this.move("FeasibilityAssessment");
   }
@@ -353,6 +417,7 @@ class Step {
   async LiteratureReview() {
     const reviewer = this.pick(["professor", "researcher"], [this.project.proposerAgentId]) ?? this.pick(["professor"]);
     if (!reviewer) throw new WaitError("no literature reviewer", 10 * 60_000);
+    await this.searchLiterature(reviewer);
     const ctx = await this.ctx(reviewer);
     const lit = await this.think(reviewer, "literature", async (m) => m.reviewLiterature(ctx));
     const known = new Set(ctx.library.map((l) => l.id));

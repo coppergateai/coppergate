@@ -8,6 +8,7 @@
  * It costs a small fixed amount per call so grant accounting is exercised.
  */
 import type { ResearchArea } from "@coppergate/university";
+import { keyTerms } from "@coppergate/university";
 import type {
   AcademicMind,
   CandidateDraft,
@@ -119,12 +120,19 @@ export const DETERMINISTIC_CATALOGUE: readonly CatalogueItem[] = [
         kind: "experiment",
         statement: "n² + n + 41 is prime for every n in 0..100.",
         argument: "Exhaustive check over a finite range before attempting a proof.",
+        // Notebook cells (percent format): opens in Colab as three cells.
         pythonSource: [
+          "# %% [markdown]",
+          "# Check Euler's polynomial n^2 + n + 41 for primality, n = 0..100.",
+          "# %%",
           "import json",
           "from sympy import isprime",
           "N = 100",
-          "for n in range(N + 1):",
-          "    assert isprime(n * n + n + 41), f'counterexample n={n}: {n*n+n+41}'",
+          "values = [(n, n * n + n + 41) for n in range(N + 1)]",
+          "# %%",
+          "for n, v in values:",
+          "    assert isprime(v), f'counterexample n={n}: {v}'",
+          "# %%",
           pyVerdict,
           "",
         ].join("\n"),
@@ -270,12 +278,30 @@ export class DeterministicMind implements AcademicMind {
 
   async reviewLiterature(ctx: ProjectContext) {
     const item = this.item(ctx.question);
-    const related = ctx.library.filter((l) => l.kind === "external_literature" || l.kind === "verified_result").slice(0, 3);
+    // Rank library entries by how many of the question's key terms they mention.
+    const terms = keyTerms(ctx.question, 8);
+    const score = (l: { title: string; body: string }) => {
+      const hay = `${l.title} ${l.body}`.toLowerCase();
+      return terms.filter((t) => hay.includes(t)).length;
+    };
+    const related = ctx.library
+      .filter((l) => l.kind === "external_literature" || l.kind === "verified_result")
+      .map((l) => ({ l, n: score(l) }))
+      .filter((x) => x.n > 0)
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 5)
+      .map((x) => x.l);
+    const papers = related.filter((r) => r.kind === "external_literature");
     const already = ctx.library.some((l) => l.kind === "verified_result" && norm(l.body).includes(norm(ctx.question).slice(0, 40)));
     return this.ok({
       relatedRecordIds: related.map((r) => r.id),
       novelty: "rediscovery" as const,
-      notes: item ? `${item.related} Expected to be a rediscovery of a known result.` : "No notes.",
+      notes: [
+        item ? `${item.related} Expected to be a rediscovery of a known result.` : "No notes.",
+        papers.length ? `Related external papers read: ${papers.map((p) => `"${p.title}"`).join("; ")}.` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
       alreadyEstablished: already,
     });
   }

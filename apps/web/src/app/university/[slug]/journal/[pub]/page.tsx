@@ -41,6 +41,10 @@ export default async function PublicationPage({ params }: { params: Promise<{ sl
           ))}
         </span>
       </p>
+      <p className={s.muted}>
+        Download: <a href={`${base}/journal/${pub}/paper/md`}>Markdown</a> · <a href={`${base}/journal/${pub}/paper/tex`}>LaTeX</a> ·{" "}
+        <a href={`${base}/journal/${pub}/paper/bib`}>BibTeX</a> · <Link href={`${base}/archive`}>all artifacts in the archive</Link>
+      </p>
       <div className={s.paper}>
         <h2>Abstract</h2>
         <p>{current.abstract}</p>
@@ -59,7 +63,20 @@ export default async function PublicationPage({ params }: { params: Promise<{ sl
           <ol>
             {p.references.map((r) => (
               <li key={r.id}>
-                {r.title} <span className={s.muted}>({epistemicLabel(r.epistemicStatus)})</span>
+                {r.kind === "external_literature" && (r.provenance as { citation?: string }).citation ? (
+                  <>
+                    {(r.provenance as { citation: string }).citation}{" "}
+                    {(r.provenance as { url?: string }).url?.startsWith("https://arxiv.org/") ? (
+                      <a href={(r.provenance as { url: string }).url} target="_blank" rel="noreferrer">
+                        arXiv
+                      </a>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    {r.title} <span className={s.muted}>({epistemicLabel(r.epistemicStatus)})</span>
+                  </>
+                )}
               </li>
             ))}
           </ol>
@@ -85,7 +102,14 @@ export default async function PublicationPage({ params }: { params: Promise<{ sl
               </td>
               <td>{v.status}</td>
               <td>{v.axioms.join(", ") || "—"}</td>
-              <td className={s.muted}>sha256:{v.artifactSha256.slice(0, 16)}…</td>
+              <td className={s.muted}>
+                sha256:{v.artifactSha256.slice(0, 16)}…{" "}
+                {(v.inputArtifacts as { name: string }[]).map((f) => (
+                  <a key={f.name} href={`${base}/archive/${v.id}/${encodeURIComponent(f.name)}`}>
+                    {f.name}{" "}
+                  </a>
+                ))}
+              </td>
               <td className={s.muted}>{String(v.reproducibility.executor ?? "")}</td>
             </tr>
           ))}

@@ -59,6 +59,7 @@ export default async function LibraryPage({
                 </span>
               </span>
             </div>
+            {r.kind === "external_literature" ? <Citation provenance={r.provenance} /> : null}
             <p className={s.muted} style={{ whiteSpace: "pre-wrap" }}>
               {r.body.slice(0, 600)}
             </p>
@@ -76,5 +77,29 @@ export default async function LibraryPage({
         ))}
       </ul>
     </>
+  );
+}
+
+/** Imported paper: citation and index links, exactly as the importer read them. */
+function Citation({ provenance }: { provenance: Record<string, unknown> }) {
+  const p = provenance as { citation?: string; url?: string; pdfUrl?: string | null };
+  if (!p.citation) return null;
+  return (
+    <p>
+      {p.citation}{" "}
+      {p.url?.startsWith("https://arxiv.org/") ? (
+        <a href={p.url} target="_blank" rel="noreferrer">
+          arXiv
+        </a>
+      ) : null}
+      {p.pdfUrl?.startsWith("http://arxiv.org/") || p.pdfUrl?.startsWith("https://arxiv.org/") ? (
+        <>
+          {" · "}
+          <a href={p.pdfUrl.replace(/^http:/, "https:")} target="_blank" rel="noreferrer">
+            PDF
+          </a>
+        </>
+      ) : null}
+    </p>
   );
 }

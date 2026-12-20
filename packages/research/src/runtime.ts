@@ -9,6 +9,8 @@
  *   ANTHROPIC_API_KEY              for agents whose provider is anthropic
  *   LLM_API_KEY / LLM_BASE_URL     for agents whose provider is openai-compatible
  *   LLM_PRICES_JSON                prices for models outside the built-in table
+ *   NOTEBOOK_EXPERIMENTS=off       run Python experiments as plain scripts, not notebooks
+ *   LITERATURE_SEARCH=off          no arXiv search during literature review
  */
 import { createLlmProvider } from "@coppergate/llm";
 import {
@@ -16,6 +18,7 @@ import {
   evaluateInstrumentMode,
   LeanInstrument,
   LocalInstrumentExecutor,
+  NotebookInstrument,
   PythonInstrument,
   type InstrumentExecutor,
 } from "@coppergate/instruments";
@@ -91,7 +94,15 @@ export function createTeachingMindResolver(env: NodeJS.ProcessEnv = process.env)
 }
 
 export function createInstruments(env: NodeJS.ProcessEnv = process.env):
-  | { ok: true; lean: LeanInstrument; python: PythonInstrument; executor: InstrumentExecutor; breakGlass: boolean }
+  | {
+      ok: true;
+      lean: LeanInstrument;
+      python: PythonInstrument;
+      /** Python experiments as Colab/Jupyter notebooks; undefined with NOTEBOOK_EXPERIMENTS=off. */
+      notebook: NotebookInstrument | undefined;
+      executor: InstrumentExecutor;
+      breakGlass: boolean;
+    }
   | { ok: false; message: string } {
   const policy = evaluateInstrumentMode(env);
   if (!policy.allowed) return { ok: false, message: policy.message };
@@ -112,5 +123,9 @@ export function createInstruments(env: NodeJS.ProcessEnv = process.env):
       mathlibAvailable: env.LEAN_MATHLIB === "1",
     }),
     python: new PythonInstrument(executor, { pythonBin: inContainer ? "python3" : (env.PYTHON_BIN ?? "python3") }),
+    notebook:
+      env.NOTEBOOK_EXPERIMENTS === "off" || env.NOTEBOOK_EXPERIMENTS === "0"
+        ? undefined
+        : new NotebookInstrument(executor, { pythonBin: inContainer ? "python3" : (env.PYTHON_BIN ?? "python3") }),
   };
 }
