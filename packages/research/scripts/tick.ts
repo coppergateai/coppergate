@@ -13,9 +13,11 @@
  * agent's own model config; deterministic agents cost nothing. Paid models run
  * only with LLM_PAID_ENABLED=1 and a human-set monthly cap (see docs/university/LLM.md).
  * Each tick also runs the education engine (courses, exams, grading).
+ * Before the first tick, each running university's structure is synced
+ * (additively) with the institutional catalogue.
  */
 import { eq } from "drizzle-orm";
-import { closeDb, createDb, universities } from "@coppergate/db";
+import { closeDb, createDb, syncInstitutionCatalog, universities } from "@coppergate/db";
 import {
   createInstruments,
   createMindResolver,
@@ -45,6 +47,18 @@ let totalSteps = 0;
 let totalProposed = 0;
 
 try {
+  // Catalogue sync: adds missing schools/departments/research groups, renames,
+  // and removes only empty retired schools. Never opens anything; a no-op once in line.
+  for (const u of await db.select({ id: universities.id, name: universities.name }).from(universities).where(eq(universities.state, "running"))) {
+    try {
+      const r = await syncInstitutionCatalog(db, { universityId: u.id });
+      const n = r.schoolsAdded.length + r.schoolsRenamed.length + r.departmentsAdded.length + r.departmentsRenamed.length + r.groupsAdded.length + r.schoolsRemoved.length;
+      if (n) console.log(`[${u.name}] catalogue synced: ${JSON.stringify(r)}`);
+      if (r.unlisted.length) console.log(`[${u.name}] schools not in the catalogue (kept): ${r.unlisted.join(", ")}`);
+    } catch (e) {
+      console.error(`[${u.name}] catalogue sync failed: ${(e as Error).message}`);
+    }
+  }
   while (Date.now() < deadline) {
     const running = await db
       .select({ id: universities.id, name: universities.name })

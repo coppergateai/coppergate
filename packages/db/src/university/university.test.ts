@@ -1,13 +1,15 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ResearchTransitionError } from "@coppergate/university";
 import { closeDb, createDb, type Database } from "../client.js";
 import { createWorkspaceWithOwner, insertTestUser } from "../workspaces.js";
 import {
   academicAgents,
   departments,
+  faculties,
   institutionalDecisions,
+  researchGroups,
   researchGrants,
   researchProjects,
 } from "./schema.js";
@@ -15,6 +17,7 @@ import {
   foundUniversity,
   getUniversityCounts,
   setUniversityState,
+  syncInstitutionCatalog,
   UniversityError,
 } from "./institution.js";
 import {
@@ -59,7 +62,10 @@ describe("university persistence", { skip: !url }, () => {
     });
     assert.equal(created, true);
     universityId = university.id;
-    const [dept] = await db.select().from(departments).where(eq(departments.universityId, universityId));
+    const [dept] = await db
+      .select()
+      .from(departments)
+      .where(and(eq(departments.universityId, universityId), eq(departments.key, "mathematics")));
     deptId = dept!.id;
     const agents = await db.select().from(academicAgents).where(eq(academicAgents.universityId, universityId));
     proposerId = agents.find((a) => a.name === "Sieve")!.id;
@@ -83,7 +89,16 @@ describe("university persistence", { skip: !url }, () => {
     assert.equal(student.supervisorAgentId, agents.find((a) => a.role === "professor")!.id);
 
     const depts = await db.select().from(departments).where(eq(departments.universityId, universityId));
-    assert.equal(depts.length, 1, "only the mathematics department exists");
+    assert.deepEqual(
+      depts.filter((d) => d.operational).map((d) => d.key),
+      ["mathematics"],
+      "only the mathematics department is operational",
+    );
+    assert.ok(depts.some((d) => d.key === "computer-science-ai" && !d.operational));
+    const groups = await db.select().from(researchGroups).where(eq(researchGroups.universityId, universityId));
+    const mvp = groups.find((g) => g.key === "discrete-structures");
+    assert.equal(mvp?.departmentId, deptId);
+    assert.ok(agents.every((a) => a.researchGroupId === mvp!.id));
     const root = await getRootGrant(db, universityId);
     assert.equal(root?.capMicros, 5_000_000);
     const counts = await getUniversityCounts(db, universityId);
@@ -257,5 +272,71 @@ describe("university persistence", { skip: !url }, () => {
     assert.equal(g!.status, "exhausted");
     const rootAfter = (await getRootGrant(db, universityId))!;
     assert.equal(rootAfter.spentMicros, 600, "spend rolls up to the university");
+  });
+});
+
+describe("catalogue sync", { skip: !url }, () => {
+  let db: Database;
+  before(() => {
+    db = createDb(url!);
+  });
+  after(async () => {
+    await closeDb(db);
+  });
+
+  it("brings an older charter in line, removes only empty retired schools, and is idempotent", async () => {
+    const user = await insertTestUser(db);
+    const ws = (await createWorkspaceWithOwner(db, { name: "Sync WS", ownerUserId: user.id })).workspace.id;
+    const { university } = await foundUniversity(db, { workspaceId: ws, founderUserId: user.id, budgetMicros: 1_000_000 });
+    // Simulate a university founded under the old charter.
+    const [computing] = await db
+      .select()
+      .from(faculties)
+      .where(and(eq(faculties.universityId, university.id), eq(faculties.key, "computer-science")));
+    await db.delete(departments).where(eq(departments.facultyId, computing!.id));
+    await db.update(faculties).set({ name: "Faculty of Computer Science" }).where(eq(faculties.id, computing!.id));
+    await db.insert(faculties).values({
+      id: crypto.randomUUID(),
+      universityId: university.id,
+      key: "artificial-intelligence",
+      name: "Faculty of Artificial Intelligence",
+      operational: false,
+    });
+
+    const r = await syncInstitutionCatalog(db, { universityId: university.id });
+    assert.deepEqual(r.schoolsRenamed, ["computer-science"]);
+    assert.deepEqual(r.departmentsAdded, ["computer-science-ai"]);
+    assert.ok(r.groupsAdded.includes("computer-science-ai/theory-of-computation"));
+    assert.deepEqual(r.schoolsRemoved, ["artificial-intelligence"]);
+    assert.deepEqual(r.unlisted, []);
+
+    const [dept] = await db
+      .select()
+      .from(departments)
+      .where(and(eq(departments.universityId, university.id), eq(departments.key, "computer-science-ai")));
+    assert.equal(dept?.operational, false, "sync never opens a department");
+    const kept = await db.select().from(faculties).where(eq(faculties.universityId, university.id));
+    assert.ok(!kept.some((f) => f.key === "artificial-intelligence"));
+    assert.equal(kept.length, 4, "every catalogue school is kept");
+
+    // A retired school that holds something is never removed, and neither is an unknown one.
+    const busy = crypto.randomUUID();
+    await db.insert(faculties).values({ id: busy, universityId: university.id, key: "artificial-intelligence", name: "AI", operational: false });
+    await db.insert(departments).values({ id: crypto.randomUUID(), universityId: university.id, facultyId: busy, key: "x", name: "X", operational: false });
+    await db.insert(faculties).values({ id: crypto.randomUUID(), universityId: university.id, key: "custom", name: "Custom", operational: false });
+    const held = await syncInstitutionCatalog(db, { universityId: university.id });
+    assert.deepEqual(held.schoolsRemoved, []);
+    assert.deepEqual(held.unlisted.sort(), ["artificial-intelligence", "custom"]);
+
+    const again = await syncInstitutionCatalog(db, { universityId: university.id });
+    assert.equal(
+      again.schoolsAdded.length + again.schoolsRenamed.length + again.departmentsAdded.length + again.groupsAdded.length,
+      0,
+    );
+    const decisions = await db
+      .select()
+      .from(institutionalDecisions)
+      .where(and(eq(institutionalDecisions.universityId, university.id), eq(institutionalDecisions.decision, "catalog_synced")));
+    assert.equal(decisions.length, 1, "no-op syncs record nothing");
   });
 });

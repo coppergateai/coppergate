@@ -40,7 +40,7 @@ owners/admins are the human administrators. Every university table carries
 | Table | Purpose |
 |---|---|
 | `universities` | Institution, operating state (`paused`/`running`/`stopped`), approved research scope, limits, policies |
-| `faculties`, `departments`, `research_groups` | Hierarchy. Faculty catalogue is seeded; only Mathematical Sciences / Mathematics is operational |
+| `faculties`, `departments`, `research_groups` | Hierarchy (schools → departments → research groups), seeded and synced from the MIT-benchmarked catalogue (MIT_BENCHMARK.md); only Mathematical Sciences / Mathematics is operational |
 | `academic_agents` | Persistent agents: role, rank, interests, expertise, model/provider, supervisor, status |
 | `agent_relationships` | supervises / collaborated_with / reviewed |
 | `research_programs` | Long-running themes inside a department |
