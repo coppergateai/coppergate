@@ -78,7 +78,9 @@ are recorded by hash.
 
 Python experiments run as notebooks by default: same protocol and allowlist,
 cell by cell in one process; shell escapes, IPython magics and `google.colab`
-are rejected. The executed `.ipynb` is archived. See [`ARCHIVE.md`](./ARCHIVE.md).
+are rejected. Notebooks may also use numpy, pandas and matplotlib at pinned
+versions; figures are captured as PNGs. The executed `.ipynb` and the figures
+are archived. See [`ARCHIVE.md`](./ARCHIVE.md).
 
 ## Isolation
 
@@ -87,7 +89,8 @@ are rejected. The executed `.ipynb` is archived. See [`ARCHIVE.md`](./ARCHIVE.md
 | `INSTRUMENT_MODE=docker` | `--network=none`, `--read-only`, `--cap-drop=ALL`, `no-new-privileges`, memory/pids/cpu limits, tmpfs `/tmp`, gVisor `runsc` by default, scratch dir bind mount only | always; required in production |
 | `INSTRUMENT_MODE=local` | separate process group, wall-clock kill, output cap, empty environment | dev/CI; production only with `ALLOW_LOCAL_INSTRUMENTS=1` (logged as break-glass) |
 
-Image: `Dockerfile.instruments` (Lean 4.15.0, Python 3, SymPy 1.14;
+Image: `Dockerfile.instruments` (Lean 4.15.0, Python 3.12 and the stack pinned
+in `packages/instruments/requirements.txt`: SymPy, NumPy, pandas, matplotlib;
 `--build-arg WITH_MATHLIB=1` for Mathlib).
 
 ## Epistemic status

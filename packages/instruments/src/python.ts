@@ -31,12 +31,42 @@ export const ALLOWED_PYTHON_MODULES = new Set([
   "sympy",
 ]);
 
+/**
+ * Pinned scientific Python stack for notebook experiments (Colab-style data
+ * work). Must match packages/instruments/requirements.txt.
+ */
+export const NOTEBOOK_PACKAGES = {
+  sympy: "1.14.0",
+  numpy: "2.5.5",
+  pandas: "3.1.2",
+  matplotlib: "3.11.2",
+} as const;
+
+/** Notebooks may also import numpy, pandas and matplotlib. */
+export const ALLOWED_NOTEBOOK_MODULES = new Set([...ALLOWED_PYTHON_MODULES, "numpy", "pandas", "matplotlib"]);
+
 const FORBIDDEN_CALLS: readonly { re: RegExp; reason: string }[] = [
   { re: /\b__import__\s*\(/, reason: "uses __import__" },
   { re: /\b(eval|exec|compile)\s*\(/, reason: "uses eval/exec/compile" },
   { re: /\bopen\s*\(/, reason: "opens files" },
   { re: /\bimportlib\b/, reason: "uses importlib" },
   { re: /__builtins__|__subclasses__|__globals__/, reason: "reaches interpreter internals" },
+];
+
+/**
+ * File, network and native-code doors in numpy / pandas / matplotlib. Data
+ * belongs in the notebook itself; figures are captured by the driver. (The
+ * sandbox, not this scan, is the security boundary; this keeps experiments
+ * self-contained and reproducible.)
+ */
+const FORBIDDEN_DATA_CALLS: readonly { re: RegExp; reason: string }[] = [
+  { re: /\.read_\w+\s*\(|\bread_(csv|excel|json|parquet|pickle|html|sql\w*|table|fwf|hdf|feather|orc|sas|spss|stata|xml|clipboard)\s*\(/, reason: "reads external data (put the data in the notebook)" },
+  { re: /\.to_(excel|parquet|pickle|hdf|sql|feather|stata|clipboard|orc)\s*\(/, reason: "writes data files" },
+  { re: /\.to_(csv|json|html|latex|markdown|xml|string)\s*\((?:\s*(?!\)|[A-Za-z_]\w*\s*=[^=])|[^)]*\b(?:path_or_buf|buf)\s*=)/, reason: "writes data files (call it without a path to get a string)" },
+  { re: /\.(load|save|savez|savez_compressed|loadtxt|savetxt|genfromtxt|fromfile|tofile|memmap|fromregex|DataSource)\s*\(/, reason: "loads or saves files" },
+  { re: /\bsavefig\s*\(|\bimsave\s*\(|\bimread\s*\(/, reason: "writes or reads image files (figures are captured automatically)" },
+  { re: /\bctypeslib\b|\bf2py\b|\bnumpy\.distutils\b|\bctypes\b/, reason: "uses native-code interfaces" },
+  { re: /\bpd\.eval\s*\(|\bpandas\.eval\s*\(/, reason: "uses pandas.eval" },
 ];
 
 export type PythonInput = {
@@ -46,17 +76,20 @@ export type PythonInput = {
   timeoutMs?: number;
 };
 
-export function scanPythonSource(source: string): string[] {
+/** "notebook" also allows numpy, pandas and matplotlib, without their file doors. */
+export function scanPythonSource(source: string, profile: "script" | "notebook" = "script"): string[] {
+  const allowed = profile === "notebook" ? ALLOWED_NOTEBOOK_MODULES : ALLOWED_PYTHON_MODULES;
   const problems: string[] = [];
   const code = source.replace(/#[^\n]*/g, "");
   for (const m of code.matchAll(/^\s*(?:from\s+([A-Za-z_][\w.]*)\s+import|import\s+([^\n]+))/gm)) {
     const mods = m[1] ? [m[1]] : m[2]!.split(",").map((s) => s.trim().split(/\s+/)[0]!);
     for (const mod of mods) {
       const top = mod.split(".")[0]!;
-      if (!ALLOWED_PYTHON_MODULES.has(top)) problems.push(`import ${top} is not allowed`);
+      if (!allowed.has(top)) problems.push(`import ${top} is not allowed`);
     }
   }
   for (const f of FORBIDDEN_CALLS) if (f.re.test(code)) problems.push(f.reason);
+  if (profile === "notebook") for (const f of FORBIDDEN_DATA_CALLS) if (f.re.test(code)) problems.push(f.reason);
   return problems;
 }
 

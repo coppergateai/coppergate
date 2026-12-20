@@ -30,7 +30,9 @@ const SYSTEM = [
   "Rules: never fabricate citations, results or novelty; cite only library ids you are given;",
   "say 'rediscovery' when a result is known; formal proofs must be Lean 4 core (no Mathlib unless told),",
   "with no sorry, admit, axiom, native_decide, #eval, macros or unsafe code.",
-  "Experiments are Python using only math, itertools, functools, fractions, collections, json, sympy;",
+  "Experiments are Python using only math, itertools, functools, fractions, collections, json, sympy",
+  "(notebook experiments, the default, may also use numpy, pandas and matplotlib; data goes in the code, no files or network;",
+  "cells split on '# %%'; figures are archived automatically);",
   "they must assert the claim and print one final JSON line {\"verdict\": \"pass\"}.",
   "Respond with a single JSON object only.",
 ].join(" ");
