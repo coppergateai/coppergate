@@ -284,7 +284,7 @@ describe("catalogue sync", { skip: !url }, () => {
     await closeDb(db);
   });
 
-  it("brings an older charter in line additively and is idempotent", async () => {
+  it("brings an older charter in line, removes only empty retired schools, and is idempotent", async () => {
     const user = await insertTestUser(db);
     const ws = (await createWorkspaceWithOwner(db, { name: "Sync WS", ownerUserId: user.id })).workspace.id;
     const { university } = await foundUniversity(db, { workspaceId: ws, founderUserId: user.id, budgetMicros: 1_000_000 });
@@ -307,7 +307,8 @@ describe("catalogue sync", { skip: !url }, () => {
     assert.deepEqual(r.schoolsRenamed, ["computer-science"]);
     assert.deepEqual(r.departmentsAdded, ["computer-science-ai"]);
     assert.ok(r.groupsAdded.includes("computer-science-ai/theory-of-computation"));
-    assert.deepEqual(r.unlisted, ["artificial-intelligence"]);
+    assert.deepEqual(r.schoolsRemoved, ["artificial-intelligence"]);
+    assert.deepEqual(r.unlisted, []);
 
     const [dept] = await db
       .select()
@@ -315,7 +316,17 @@ describe("catalogue sync", { skip: !url }, () => {
       .where(and(eq(departments.universityId, university.id), eq(departments.key, "computer-science-ai")));
     assert.equal(dept?.operational, false, "sync never opens a department");
     const kept = await db.select().from(faculties).where(eq(faculties.universityId, university.id));
-    assert.ok(kept.some((f) => f.key === "artificial-intelligence"), "sync never deletes");
+    assert.ok(!kept.some((f) => f.key === "artificial-intelligence"));
+    assert.equal(kept.length, 4, "every catalogue school is kept");
+
+    // A retired school that holds something is never removed, and neither is an unknown one.
+    const busy = crypto.randomUUID();
+    await db.insert(faculties).values({ id: busy, universityId: university.id, key: "artificial-intelligence", name: "AI", operational: false });
+    await db.insert(departments).values({ id: crypto.randomUUID(), universityId: university.id, facultyId: busy, key: "x", name: "X", operational: false });
+    await db.insert(faculties).values({ id: crypto.randomUUID(), universityId: university.id, key: "custom", name: "Custom", operational: false });
+    const held = await syncInstitutionCatalog(db, { universityId: university.id });
+    assert.deepEqual(held.schoolsRemoved, []);
+    assert.deepEqual(held.unlisted.sort(), ["artificial-intelligence", "custom"]);
 
     const again = await syncInstitutionCatalog(db, { universityId: university.id });
     assert.equal(
@@ -326,6 +337,6 @@ describe("catalogue sync", { skip: !url }, () => {
       .select()
       .from(institutionalDecisions)
       .where(and(eq(institutionalDecisions.universityId, university.id), eq(institutionalDecisions.decision, "catalog_synced")));
-    assert.equal(decisions.length, 1);
+    assert.equal(decisions.length, 1, "no-op syncs record nothing");
   });
 });

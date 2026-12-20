@@ -9,6 +9,7 @@ import {
   MVP_RESEARCH_AREAS,
   UNIVERSITY_NAME,
   UNIVERSITY_TAGLINE,
+  RETIRED_SCHOOL_KEYS,
   validateCatalog,
   type AcademicRole,
   type UniversityState,
@@ -489,14 +490,17 @@ export type CatalogSyncReport = {
   departmentsAdded: string[];
   departmentsRenamed: string[];
   groupsAdded: string[];
-  /** Schools in the database that the catalogue retired or never listed. Never deleted. */
+  /** Retired schools removed because they held nothing (no departments, no grants). */
+  schoolsRemoved: string[];
+  /** Schools in the database that the catalogue does not list and that were kept. */
   unlisted: string[];
 };
 
 /**
  * Bring an existing university's schools, departments and research groups in
- * line with FACULTY_CATALOG. Additive only: inserts what is missing and
- * updates display names; never deletes a row, never changes `operational`
+ * line with FACULTY_CATALOG. Inserts what is missing and updates display
+ * names. The only deletion: a school listed in RETIRED_SCHOOL_KEYS that holds
+ * no department and no grant (an empty charter row). Never changes `operational`
  * (opening a unit is a human decision), never touches agents or projects.
  * Idempotent; records one institutional decision when anything changed.
  */
@@ -512,6 +516,7 @@ export async function syncInstitutionCatalog(
     departmentsAdded: [],
     departmentsRenamed: [],
     groupsAdded: [],
+    schoolsRemoved: [],
     unlisted: [],
   };
   return db.transaction(async (tx) => {
@@ -559,14 +564,30 @@ export async function syncInstitutionCatalog(
       }
     }
     const listed = new Set(FACULTY_CATALOG.map((f) => f.key));
-    report.unlisted = facs.filter((f) => !listed.has(f.key)).map((f) => f.key);
+    const retired = new Set<string>(RETIRED_SCHOOL_KEYS);
+    for (const f of facs.filter((x) => !listed.has(x.key))) {
+      if (retired.has(f.key)) {
+        const [deps] = await tx.select({ n: sql<number>`count(*)::int` }).from(departments).where(eq(departments.facultyId, f.id));
+        const [grs] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(researchGrants)
+          .where(eq(researchGrants.facultyId, f.id));
+        if (deps!.n === 0 && grs!.n === 0) {
+          await tx.delete(faculties).where(eq(faculties.id, f.id));
+          report.schoolsRemoved.push(f.key);
+          continue;
+        }
+      }
+      report.unlisted.push(f.key);
+    }
 
     const changed =
       report.schoolsAdded.length +
       report.schoolsRenamed.length +
       report.departmentsAdded.length +
       report.departmentsRenamed.length +
-      report.groupsAdded.length;
+      report.groupsAdded.length +
+      report.schoolsRemoved.length;
     if (changed) {
       await recordInstitutionalDecision(tx, {
         universityId,
@@ -575,7 +596,7 @@ export async function syncInstitutionCatalog(
         decision: "catalog_synced",
         targetType: "university",
         targetId: universityId,
-        rationale: "Institutional structure aligned with the catalogue (additive; nothing removed or opened)",
+        rationale: "Institutional structure aligned with the catalogue (nothing opened; only empty retired schools removed)",
         meta: { ...report },
       });
     }

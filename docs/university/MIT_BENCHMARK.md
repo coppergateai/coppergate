@@ -87,7 +87,7 @@ Source: [EECS faculty directory](https://www.eecs.mit.edu/role/faculty/)
 
 Keys are stable. The old school keys `computer-science`, `physics` and
 `philosophy` are reused, so existing rows are renamed in place.
-`artificial-intelligence` is retired (`RETIRED_SCHOOL_KEYS`).
+`artificial-intelligence` is retired (`RETIRED_SCHOOL_KEYS`) and its empty row is removed by sync.
 
 ### What makes it honest rather than decorative
 
@@ -110,11 +110,13 @@ Keys are stable. The old school keys `computer-science`, `physics` and
 
 ## Sync
 
-`syncInstitutionCatalog(db, { universityId })` is additive. It inserts
-missing schools, departments and research groups and updates display names.
-It never deletes a row, never opens a unit and never touches agents or
-projects. It records one `catalog_synced` decision when something changes,
-and it reports schools the catalogue no longer lists (`unlisted`). The
+`syncInstitutionCatalog(db, { universityId })` inserts missing schools,
+departments and research groups and updates display names. Its only deletion
+is a school in `RETIRED_SCHOOL_KEYS` that holds no department and no grant;
+the empty "Faculty of Artificial Intelligence" row is removed this way (the
+user's decision, 20 Dec 2026). It never opens a unit and never touches agents
+or projects. It records one `catalog_synced` decision when something changes,
+and reports any other school the catalogue does not list (`unlisted`). The
 scheduled tick (`packages/research/scripts/tick.ts`) runs it once per session
 for running universities.
 

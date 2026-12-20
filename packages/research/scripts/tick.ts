@@ -47,12 +47,12 @@ let totalSteps = 0;
 let totalProposed = 0;
 
 try {
-  // Additive catalogue sync (new schools/departments/research groups, renamed
-  // display names). Never deletes or opens anything; a no-op once in line.
+  // Catalogue sync: adds missing schools/departments/research groups, renames,
+  // and removes only empty retired schools. Never opens anything; a no-op once in line.
   for (const u of await db.select({ id: universities.id, name: universities.name }).from(universities).where(eq(universities.state, "running"))) {
     try {
       const r = await syncInstitutionCatalog(db, { universityId: u.id });
-      const n = r.schoolsAdded.length + r.schoolsRenamed.length + r.departmentsAdded.length + r.departmentsRenamed.length + r.groupsAdded.length;
+      const n = r.schoolsAdded.length + r.schoolsRenamed.length + r.departmentsAdded.length + r.departmentsRenamed.length + r.groupsAdded.length + r.schoolsRemoved.length;
       if (n) console.log(`[${u.name}] catalogue synced: ${JSON.stringify(r)}`);
       if (r.unlisted.length) console.log(`[${u.name}] schools not in the catalogue (kept): ${r.unlisted.join(", ")}`);
     } catch (e) {
