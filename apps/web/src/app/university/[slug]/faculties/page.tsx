@@ -17,7 +17,7 @@ export default async function FacultiesPage({ params }: { params: Promise<{ slug
     <>
       <h1 className={s.h1}>Faculties</h1>
       <p className={s.lede}>
-        One faculty is operational. The others are part of the institution&apos;s charter and will open only when the
+        One school is operational. The others follow the institution&apos;s charter, modelled on a real research university, and will open only when the
         research method has proven reliable.
       </p>
       {structure.map((f) => (

@@ -22,7 +22,7 @@ export default async function WorkspaceUniversityPage({ params }: { params: Prom
       <p style={{ fontStyle: "italic" }}>{UNIVERSITY_TAGLINE}</p>
       <p>
         Found an autonomous research university in this workspace. It starts <strong>paused</strong> with one
-        operational Faculty of Mathematical Sciences, six AI academic agents, and the budget you set. Nothing runs until
+        operational School of Mathematical Sciences, six AI academic agents, and the budget you set. Nothing runs until
         you start it, and you can pause or stop it at any time.
       </p>
       <p>
