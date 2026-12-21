@@ -17,8 +17,17 @@
  * Before the first tick, each running university's structure is synced
  * (additively) with the institutional catalogue.
  */
-import { eq } from "drizzle-orm";
-import { closeDb, createDb, syncInstitutionCatalog, universities } from "@coppergate/db";
+import { and, eq, gte } from "drizzle-orm";
+import {
+  academicAgents,
+  closeDb,
+  createDb,
+  llmSpendThisMonth,
+  researchProjects,
+  syncInstitutionCatalog,
+  universities,
+} from "@coppergate/db";
+import { monthlyCapFromLimits } from "@coppergate/university";
 import {
   createInstruments,
   createLiteratureSource,
@@ -130,6 +139,18 @@ try {
     await new Promise((r) => setTimeout(r, intervalMs));
   }
   console.log(`session done: proposed=${totalProposed} steps=${totalSteps}`);
+  // Audit lines: who proposed in the last day (with model) and paid spend this month.
+  for (const u of await db.select().from(universities).where(eq(universities.state, "running"))) {
+    const recent = await db
+      .select({ title: researchProjects.title, novelty: researchProjects.novelty, state: researchProjects.state, name: academicAgents.name, provider: academicAgents.provider, model: academicAgents.model })
+      .from(researchProjects)
+      .innerJoin(academicAgents, eq(academicAgents.id, researchProjects.proposerAgentId))
+      .where(and(eq(researchProjects.universityId, u.id), gte(researchProjects.createdAt, new Date(Date.now() - 86_400_000))));
+    for (const r of recent) console.log(`[${u.name}] proposal (24h): "${r.title}" by ${r.name} (${r.provider}/${r.model}) state=${r.state} novelty=${r.novelty}`);
+    const spent = await llmSpendThisMonth(db, { universityId: u.id });
+    const cap = monthlyCapFromLimits(u.limits);
+    console.log(`[${u.name}] paid LLM spend this month: $${(spent / 1e6).toFixed(4)} of $${(cap / 1e6).toFixed(2)}`);
+  }
 } finally {
   await closeDb(db);
 }
