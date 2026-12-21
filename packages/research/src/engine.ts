@@ -913,7 +913,10 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
     (p) => !idleIds.has(p.id) && !(deps.mindFor(toMindAgent(p)).paid && recentIds.has(p.id)),
   );
   if (!ready.length) return 0;
-  ready.sort((a, b) => n(a.id) - n(b.id) || a.name.localeCompare(b.name));
+  // A paid proposer that is due (at most weekly, filtered above) goes first, so
+  // free agents with fewer projects cannot starve the paid research slot.
+  const isPaid = (a: AcademicAgentRow) => (deps.mindFor(toMindAgent(a)).paid ? 0 : 1);
+  ready.sort((a, b) => isPaid(a) - isPaid(b) || n(a.id) - n(b.id) || a.name.localeCompare(b.name));
   const proposer = ready[0]!;
   if (!proposer.departmentId) return 0;
 

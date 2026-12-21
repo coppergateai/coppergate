@@ -7,6 +7,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import {
+  academicAgents,
   closeDb,
   createDb,
   createWorkspaceWithOwner,
@@ -85,5 +86,30 @@ describe("paid proposal cadence", { skip: !url ? "no DATABASE_URL" : false }, ()
     clock.t += PAID_PROPOSAL_INTERVAL_MS;
     await universityTick(deps, university.id, { maxSteps: 0 });
     assert.ok((await count()) > firstWeek, "a new week allows a new proposal");
+  });
+
+  it("gives a due paid proposer the first slot over free agents", async () => {
+    const user = await insertTestUser(db);
+    const ws = (await createWorkspaceWithOwner(db, { name: "Priority WS", ownerUserId: user.id })).workspace.id;
+    const { university } = await foundUniversity(db, { workspaceId: ws, founderUserId: user.id, budgetMicros: 50_000_000 });
+    await setUniversityState(db, { universityId: university.id, to: "running", humanUserId: user.id });
+    const free = new DeterministicMind();
+    const paidMind = paid(free);
+    // Sieve is alphabetically last among proposers and has no projects: it would never go first by rotation alone.
+    const deps: EngineDeps = {
+      db,
+      workerId: "priority",
+      mindFor: (a) => (a.name === "Sieve" ? paidMind : free),
+      paidLlm: { check: async () => {} },
+      lean: null as never,
+      python: null as never,
+    };
+    await universityTick(deps, university.id, { maxSteps: 0 });
+    const [first] = await db
+      .select({ name: academicAgents.name })
+      .from(researchProjects)
+      .innerJoin(academicAgents, eq(academicAgents.id, researchProjects.proposerAgentId))
+      .where(eq(researchProjects.universityId, university.id));
+    assert.equal(first?.name, "Sieve");
   });
 });
