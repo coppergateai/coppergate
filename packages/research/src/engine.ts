@@ -31,6 +31,7 @@ import {
   recordVerificationRun,
   releaseResearchLease,
   researchEvents,
+  grantLedger,
   researchProjects,
   researchTransitions,
   reviewAgentRank,
@@ -902,12 +903,22 @@ async function proposeNext(deps: EngineDeps, university: University): Promise<nu
     .from(researchEvents)
     .where(and(eq(researchEvents.universityId, university.id), eq(researchEvents.kind, "no_proposal"), gte(researchEvents.createdAt, since)));
   const idleIds = new Set(idle.map((r) => r.id));
-  // Paid proposers propose at most once per PAID_PROPOSAL_INTERVAL (a week by default).
+  // Paid proposers make at most one paid proposal call per PAID_PROPOSAL_INTERVAL
+  // (a week by default). The cadence counts paid "propose" spend, so projects an
+  // agent proposed before it moved to a paid model do not hold it back, and a
+  // paid call that yields nothing still uses up the week.
   const paidSince = new Date((deps.now?.() ?? new Date()).getTime() - (deps.paidProposalIntervalMs ?? PAID_PROPOSAL_INTERVAL_MS));
   const recent = await db
-    .select({ id: researchProjects.proposerAgentId })
-    .from(researchProjects)
-    .where(and(eq(researchProjects.universityId, university.id), gte(researchProjects.createdAt, paidSince)));
+    .select({ id: grantLedger.agentId })
+    .from(grantLedger)
+    .where(
+      and(
+        eq(grantLedger.universityId, university.id),
+        gte(grantLedger.createdAt, paidSince),
+        sql`${grantLedger.meta}->>'op' = 'propose'`,
+        sql`${grantLedger.meta}->>'paid' = 'true'`,
+      ),
+    );
   const recentIds = new Set(recent.map((r) => r.id));
   const ready = proposers.filter(
     (p) => !idleIds.has(p.id) && !(deps.mindFor(toMindAgent(p)).paid && recentIds.has(p.id)),

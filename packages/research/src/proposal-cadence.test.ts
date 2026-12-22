@@ -5,7 +5,7 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   academicAgents,
   closeDb,
@@ -28,7 +28,10 @@ function paid(inner: AcademicMind): AcademicMind {
   return {
     paid: true,
     estimateMaxCostMicros: () => 1,
-    proposeQuestion: (c) => inner.proposeQuestion(c),
+    proposeQuestion: async (c) => {
+      const r = await inner.proposeQuestion(c);
+      return { ...r, usage: { ...r.usage, paid: true } };
+    },
     assessFeasibility: (c) => inner.assessFeasibility(c),
     reviewLiterature: (c) => inner.reviewLiterature(c),
     formulateHypothesis: (c) => inner.formulateHypothesis(c),
@@ -111,5 +114,34 @@ describe("paid proposal cadence", { skip: !url ? "no DATABASE_URL" : false }, ()
       .innerJoin(academicAgents, eq(academicAgents.id, researchProjects.proposerAgentId))
       .where(eq(researchProjects.universityId, university.id));
     assert.equal(first?.name, "Sieve");
+  });
+  it("does not count projects proposed before the agent moved to a paid model", async () => {
+    const user = await insertTestUser(db);
+    const ws = (await createWorkspaceWithOwner(db, { name: "Switch WS", ownerUserId: user.id })).workspace.id;
+    const { university } = await foundUniversity(db, { workspaceId: ws, founderUserId: user.id, budgetMicros: 50_000_000 });
+    await db
+      .update(universities)
+      .set({ limits: { maxConcurrentProjects: 50, maxProjectsProposedPerDay: 50, maxAttemptsPerStep: 3, maxRevisionCycles: 3, diminishingReturnWindow: 3, maxActiveAgentsPerProject: 4 } })
+      .where(eq(universities.id, university.id));
+    await setUniversityState(db, { universityId: university.id, to: "running", humanUserId: user.id });
+    const free = new DeterministicMind();
+    const sieveProjects = async () =>
+      (
+        await db
+          .select({ id: researchProjects.id })
+          .from(researchProjects)
+          .innerJoin(academicAgents, eq(academicAgents.id, researchProjects.proposerAgentId))
+          .where(and(eq(researchProjects.universityId, university.id), eq(academicAgents.name, "Sieve")))
+      ).length;
+    // Before the switch: everyone is free, so Sieve proposes like anyone else.
+    const base = { db, paidLlm: { check: async () => {} }, lean: null as never, python: null as never };
+    for (let i = 0; i < 6 && (await sieveProjects()) === 0; i++) {
+      await universityTick({ ...base, workerId: "switch-free", mindFor: () => free }, university.id, { maxSteps: 0 });
+    }
+    assert.equal(await sieveProjects(), 1, "Sieve proposed while free");
+    // After the switch: Sieve's free project from today does not block its first paid proposal.
+    const paidMind = paid(free);
+    await universityTick({ ...base, workerId: "switch-paid", mindFor: (a) => (a.name === "Sieve" ? paidMind : free) }, university.id, { maxSteps: 0 });
+    assert.equal(await sieveProjects(), 2, "Sieve made its first paid proposal");
   });
 });
