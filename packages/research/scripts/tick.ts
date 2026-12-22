@@ -17,12 +17,14 @@
  * Before the first tick, each running university's structure is synced
  * (additively) with the institutional catalogue.
  */
-import { and, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   academicAgents,
   closeDb,
   createDb,
+  grantLedger,
   llmSpendThisMonth,
+  researchEvents,
   researchProjects,
   syncInstitutionCatalog,
   universities,
@@ -150,6 +152,27 @@ try {
     const spent = await llmSpendThisMonth(db, { universityId: u.id });
     const cap = monthlyCapFromLimits(u.limits);
     console.log(`[${u.name}] paid LLM spend this month: $${(spent / 1e6).toFixed(4)} of $${(cap / 1e6).toFixed(2)}`);
+    // Where the paid spend went (agent and operation) and what paid agents did
+    // in the last day, so a paid call that yields no proposal is visible.
+    const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
+    const paidRows = await db
+      .select({ agentId: grantLedger.agentId, op: sql<string>`${grantLedger.meta}->>'op'`, n: sql<number>`count(*)::int`, micros: sql<number>`sum(${grantLedger.costMicros})::bigint` })
+      .from(grantLedger)
+      .where(and(eq(grantLedger.universityId, u.id), gte(grantLedger.createdAt, monthStart), sql`${grantLedger.meta}->>'paid' = 'true'`))
+      .groupBy(grantLedger.agentId, sql`${grantLedger.meta}->>'op'`);
+    const agentRows = await db.select({ id: academicAgents.id, name: academicAgents.name, provider: academicAgents.provider }).from(academicAgents).where(eq(academicAgents.universityId, u.id));
+    const nameOf = (id: string | null) => agentRows.find((a) => a.id === id)?.name ?? "unknown";
+    for (const r of paidRows) console.log(`[${u.name}] paid spend: ${nameOf(r.agentId)} ${r.op ?? "?"} x${r.n} $${(Number(r.micros) / 1e6).toFixed(4)}`);
+    const paidAgentIds = agentRows.filter((a) => a.provider !== "deterministic").map((a) => a.id);
+    if (paidAgentIds.length) {
+      const evs = await db
+        .select({ agentId: researchEvents.agentId, kind: researchEvents.kind, summary: researchEvents.summary, at: researchEvents.createdAt })
+        .from(researchEvents)
+        .where(and(eq(researchEvents.universityId, u.id), inArray(researchEvents.agentId, paidAgentIds), gte(researchEvents.createdAt, new Date(Date.now() - 86_400_000))))
+        .orderBy(desc(researchEvents.id))
+        .limit(10);
+      for (const e of evs) console.log(`[${u.name}] paid agent event (24h): ${nameOf(e.agentId)} ${e.kind} @${e.at.toISOString()}: ${e.summary.slice(0, 200)}`);
+    }
   }
 } finally {
   await closeDb(db);
