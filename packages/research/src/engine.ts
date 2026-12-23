@@ -221,6 +221,23 @@ class Step {
     return undefined;
   }
 
+  /**
+   * Like pick, but for a question proposed by a paid-model agent it prefers a
+   * paid-model judge: a deterministic mind only knows its scripted catalogue
+   * and would reject any question outside it as infeasible or unknown.
+   */
+  pickJudge(roles: string[], exclude: (string | null | undefined)[] = []): AcademicAgentRow | undefined {
+    const proposer = this.agent(this.project.proposerAgentId);
+    const isPaid = (a: AcademicAgentRow) => this.deps.mindFor(toMindAgent(a)).paid === true;
+    if (proposer && isPaid(proposer)) {
+      for (const role of roles) {
+        const a = this.agents.find((x) => x.role === role && !exclude.includes(x.id) && isPaid(x));
+        if (a) return a;
+      }
+    }
+    return this.pick(roles, exclude);
+  }
+
   async event(kind: string, summary: string, agentId?: string | null, payload?: Record<string, unknown>) {
     await appendResearchEvent(this.db, {
       universityId: this.university.id,
@@ -413,7 +430,7 @@ class Step {
   }
 
   async FeasibilityAssessment() {
-    const assessor = this.pick(["reviewer", "professor", "researcher"], [this.project.proposerAgentId]);
+    const assessor = this.pickJudge(["reviewer", "professor", "researcher"], [this.project.proposerAgentId]);
     if (!assessor) throw new WaitError("no assessor available", 10 * 60_000);
     const f = await this.think(assessor, "feasibility", async (m) => m.assessFeasibility(await this.ctx(assessor)));
     await this.event("feasibility_assessed", f.rationale, assessor.id, { feasible: f.feasible });
@@ -422,7 +439,7 @@ class Step {
   }
 
   async LiteratureReview() {
-    const reviewer = this.pick(["professor", "researcher"], [this.project.proposerAgentId]) ?? this.pick(["professor"]);
+    const reviewer = this.pickJudge(["professor", "researcher"], [this.project.proposerAgentId]) ?? this.pick(["professor"]);
     if (!reviewer) throw new WaitError("no literature reviewer", 10 * 60_000);
     await this.searchLiterature(reviewer);
     const ctx = await this.ctx(reviewer);
