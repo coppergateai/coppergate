@@ -13,6 +13,7 @@ import {
   createWorkspaceWithOwner,
   foundUniversity,
   insertTestUser,
+  researchEvents,
   researchProjects,
   setUniversityState,
   universities,
@@ -143,5 +144,28 @@ describe("paid proposal cadence", { skip: !url ? "no DATABASE_URL" : false }, ()
     const paidMind = paid(free);
     await universityTick({ ...base, workerId: "switch-paid", mindFor: (a) => (a.name === "Sieve" ? paidMind : free) }, university.id, { maxSteps: 0 });
     assert.equal(await sieveProjects(), 2, "Sieve made its first paid proposal");
+  });
+  it("has a paid proposal judged by a paid agent, not by a scripted mind", async () => {
+    const user = await insertTestUser(db);
+    const ws = (await createWorkspaceWithOwner(db, { name: "Judge WS", ownerUserId: user.id })).workspace.id;
+    const { university } = await foundUniversity(db, { workspaceId: ws, founderUserId: user.id, budgetMicros: 50_000_000 });
+    await setUniversityState(db, { universityId: university.id, to: "running", humanUserId: user.id });
+    const free = new DeterministicMind();
+    const paidMind = paid(free);
+    const deps: EngineDeps = {
+      db,
+      workerId: "judge",
+      mindFor: (a) => (a.name === "Sieve" || a.name === "Lemma" ? paidMind : free),
+      paidLlm: { check: async () => {} },
+      lean: null as never,
+      python: null as never,
+    };
+    await universityTick(deps, university.id, { maxSteps: 3 });
+    const [ev] = await db
+      .select({ name: academicAgents.name })
+      .from(researchEvents)
+      .innerJoin(academicAgents, eq(academicAgents.id, researchEvents.agentId))
+      .where(and(eq(researchEvents.universityId, university.id), eq(researchEvents.kind, "feasibility_assessed")));
+    assert.equal(ev?.name, "Lemma");
   });
 });
